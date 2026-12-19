@@ -1,0 +1,338 @@
+html,
+body {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: transparent;
+  user-select: none;
+  -webkit-user-select: none;
+}
+#root {
+  position: fixed;
+  inset: 0;
+}
+#board,
+#frozen,
+#ink,
+#live,
+#fx {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+#board,
+#frozen {
+  display: none;
+}
+#frozen {
+  object-fit: fill;
+}
+#fx {
+  pointer-events: none;
+  overflow: hidden;
+}
+#live {
+  pointer-events: none;
+}
+body.drawing #live {
+  pointer-events: auto;
+}
+
+/* Capture modes: hide our own visuals for an instant. */
+body.snap-all #root {
+  visibility: hidden;
+}
+body.snap-effects #fx,
+body.snap-effects #live {
+  visibility: hidden;
+}
+
+/* ---------------------------------------------------------------- pointer */
+#halo {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: none;
+  border-style: solid;
+  box-sizing: border-box;
+  will-change: transform;
+}
+#halo.shape-circle,
+#halo.shape-ring {
+  border-radius: 50%;
+}
+#halo.shape-square {
+  border-radius: 22%;
+}
+
+#spot {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: none;
+  will-change: transform;
+}
+
+#cross-h,
+#cross-v {
+  position: absolute;
+  display: none;
+  opacity: 0.85;
+  will-change: transform;
+}
+#cross-h {
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 2px;
+  margin-top: -1px;
+}
+#cross-v {
+  left: 0;
+  top: 0;
+  width: 2px;
+  height: 100%;
+  margin-left: -1px;
+}
+
+.ring {
+  position: absolute;
+  border-radius: 50%;
+  border: 4px solid;
+  box-sizing: border-box;
+  animation: ring 520ms cubic-bezier(0.2, 0.7, 0.3, 1) forwards;
+}
+@keyframes ring {
+  from {
+    transform: scale(0.25);
+    opacity: 1;
+  }
+  to {
+    transform: scale(1.35);
+    opacity: 0;
+  }
+}
+
+/* ---------------------------------------------------------------- keystrokes */
+#keys {
+  position: absolute;
+  display: flex;
+  gap: 0.35em;
+  align-items: center;
+  font-family: 'Segoe UI', 'Noto Naskh Arabic', system-ui, sans-serif;
+  font-weight: 650;
+  max-width: 90%;
+}
+#keys.pos-bottom {
+  left: 50%;
+  bottom: 9%;
+  transform: translateX(-50%);
+}
+#keys.pos-top {
+  left: 50%;
+  top: 7%;
+  transform: translateX(-50%);
+}
+#keys.pos-bottom-left {
+  left: 3%;
+  bottom: 7%;
+}
+#keys.pos-bottom-right {
+  right: 3%;
+  bottom: 7%;
+}
+.chip {
+  padding: 0.28em 0.7em;
+  border-radius: 0.45em;
+  white-space: pre;
+  animation: chip-in 140ms ease-out;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.35);
+  unicode-bidi: plaintext;
+}
+.chip.out {
+  animation: chip-out 260ms ease-in forwards;
+}
+.style-dark .chip {
+  background: rgba(18, 20, 28, 0.88);
+  color: #fff;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+}
+.style-light .chip {
+  background: rgba(255, 255, 255, 0.95);
+  color: #111;
+  border: 1px solid rgba(0, 0, 0, 0.12);
+}
+.style-accent .chip {
+  background: linear-gradient(135deg, #5b5cf6, #0a84ff);
+  color: #fff;
+}
+.chip.combo,
+.chip.key {
+  letter-spacing: 0.02em;
+}
+@keyframes chip-in {
+  from {
+    transform: translateY(10px) scale(0.96);
+    opacity: 0;
+  }
+}
+@keyframes chip-out {
+  to {
+    transform: translateY(-6px);
+    opacity: 0;
+  }
+}
+
+/* ---------------------------------------------------------------- clock, timer, page */
+.corner {
+  position: absolute;
+}
+.corner.top-left {
+  left: 28px;
+  top: 24px;
+}
+.corner.top-right {
+  right: 28px;
+  top: 24px;
+}
+.corner.bottom-left {
+  left: 28px;
+  bottom: 28px;
+}
+.corner.bottom-right {
+  right: 28px;
+  bottom: 28px;
+}
+.corner.center {
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+}
+#clock {
+  display: none;
+  font: 600 30px 'Segoe UI', system-ui, sans-serif;
+  color: #fff;
+  background: rgba(15, 18, 28, 0.78);
+  padding: 6px 16px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  font-variant-numeric: tabular-nums;
+}
+#clock.top-right,
+#clock.top-left {
+  margin-top: 0;
+}
+#timer {
+  display: none;
+  flex-direction: column;
+  align-items: center;
+  min-width: 4.6em;
+  font-family: 'Segoe UI', system-ui, sans-serif;
+  color: #fff;
+  background: rgba(15, 18, 28, 0.86);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 0.36em;
+  padding: 0.16em 0.5em 0.24em;
+  box-shadow: 0 10px 34px rgba(0, 0, 0, 0.35);
+}
+#clock.top-right ~ #timer.top-right,
+#clock.top-left ~ #timer.top-left {
+  top: 90px;
+}
+#timer .t-label {
+  font-size: 0.3em;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  opacity: 0.75;
+}
+#timer .t-value {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+}
+#timer .t-bar {
+  width: 100%;
+  height: 0.09em;
+  min-height: 3px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.15);
+  overflow: hidden;
+}
+#timer .t-bar i {
+  display: block;
+  height: 100%;
+  background: #30d158;
+  transition: width 250ms linear;
+}
+#timer.warn .t-bar i {
+  background: #ff9f0a;
+}
+#timer.done {
+  background: rgba(200, 30, 30, 0.92);
+  animation: pulse 900ms ease-in-out infinite;
+}
+@keyframes pulse {
+  50% {
+    transform: scale(1.06);
+  }
+}
+#timer.center.done {
+  animation: none;
+}
+#page {
+  display: none;
+  position: absolute;
+  bottom: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  font: 600 15px 'Segoe UI', system-ui, sans-serif;
+  padding: 5px 14px;
+  border-radius: 99px;
+}
+#page.white {
+  background: rgba(20, 30, 60, 0.08);
+  color: #334;
+}
+#page.black {
+  background: rgba(255, 255, 255, 0.1);
+  color: #dde;
+}
+#badge {
+  position: absolute;
+  top: 18px;
+  left: 50%;
+  transform: translate(-50%, -20px);
+  opacity: 0;
+  transition: all 260ms ease;
+  font: 600 15px 'Segoe UI', system-ui, sans-serif;
+  color: #fff;
+  background: rgba(15, 18, 28, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  padding: 8px 16px;
+  border-radius: 99px;
+}
+#badge.show {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+/* ---------------------------------------------------------------- text tool */
+#textedit {
+  position: absolute;
+  display: none;
+  margin: 0;
+  padding: 0 2px;
+  border: 1.5px dashed rgba(10, 132, 255, 0.9);
+  border-radius: 4px;
+  outline: none;
+  background: rgba(255, 255, 255, 0.06);
+  resize: none;
+  overflow: hidden;
+  line-height: 1.25;
+  white-space: pre;
+  unicode-bidi: plaintext;
+  min-width: 80px;
+}
