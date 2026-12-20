@@ -2,6 +2,7 @@
 //! so callers never depend on a particular `windows` crate version.
 
 pub mod capture;
+pub mod fx;
 pub mod hooks;
 pub mod magnifier;
 

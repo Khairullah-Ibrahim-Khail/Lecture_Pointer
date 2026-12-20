@@ -1,6 +1,6 @@
 [package]
 name = "lecture-pointer"
-version = "1.1.0"
+version = "1.1.1"
 description = "Lecture Pointer - pointer highlight, spotlight, magnifier, keystrokes and on-screen drawing for teachers"
 authors = ["Khairullah Ibrahim Khail"]
 license = "MIT"
@@ -26,6 +26,7 @@ log = { version = "0.4", features = ["std"] }
 png = "0.17"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 base64 = "0.22"
+tiny-skia = { version = "0.11", default-features = false, features = ["std", "simd"] }
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.61", features = [
@@ -37,6 +38,7 @@ windows = { version = "0.61", features = [
   "Win32_UI_HiDpi",
   "Win32_UI_Shell",
   "Win32_Graphics_Gdi",
+  "Win32_Graphics_Dwm",
   "Win32_System_LibraryLoader",
   "Win32_System_Threading",
   "Win32_System_DataExchange",

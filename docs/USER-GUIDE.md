@@ -72,6 +72,8 @@ changing page. Leaving drawing mode unfreezes.
 
 All effects work in mouse mode and drawing mode, and only on the screen where the mouse is.
 
+The effects are light on the computer: each one is a small window that only moves with the mouse, and nothing is redrawn while the mouse rests (except a resting flame or pulse, which use very little). They are safe to use during video calls, and when you share your whole screen, the people watching see them too.
+
 ## Timer
 
 Click the timer button: pick 1–30 minutes, or set any number with − / +, or start

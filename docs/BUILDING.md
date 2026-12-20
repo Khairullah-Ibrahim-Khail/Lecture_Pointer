@@ -22,13 +22,13 @@ npm run portable       # portable zip (after app:build)
 `npm run app:build` produces:
 
 - `src-tauri/target/release/lecture-pointer.exe`
-- `src-tauri/target/release/bundle/nsis/Lecture Pointer_1.1.0_x64-setup.exe` (per-user install, no admin)
-- `src-tauri/target/release/bundle/msi/Lecture Pointer_1.1.0_x64_en-US.msi`
+- `src-tauri/target/release/bundle/nsis/Lecture Pointer_1.1.1_x64-setup.exe` (per-user install, no admin)
+- `src-tauri/target/release/bundle/msi/Lecture Pointer_1.1.1_x64_en-US.msi`
 
 The first bundle step downloads the WiX and NSIS tools that Tauri uses
 (from GitHub); later builds use the cached copies.
 
-`npm run portable` writes `release/Lecture-Pointer-1.1.0-portable.zip`.
+`npm run portable` writes `release/Lecture-Pointer-1.1.1-portable.zip`.
 
 ## Project layout
 
@@ -38,11 +38,14 @@ src-tauri/src/
   settings.rs     settings model, defaults, validation, JSON load/save
   keys.rs         keystroke labels (combos / keys / typed text)
   platform.rs     OS facade (Windows implementation, safe stubs elsewhere)
+  effects/        pointer effects: settings, shapes (highlight, click rings,
+                  spotlight) and the mouse trail, drawn into pixel buffers
+  win/fx.rs       the effect windows: small native layered windows + their thread
   win/hooks.rs    low-level mouse + keyboard hooks (only while needed)
   win/magnifier.rs live magnifier lens (Windows Magnification API)
   win/capture.rs  screen capture, PNG, clipboard
 src/
-  overlay/        per-monitor drawing surface and pointer effects (canvas)
+  overlay/        per-monitor drawing surface, keystrokes, clock and timer
   toolbar/        floating toolbar (React)
   settings/       settings window (React)
   shared/         types, API wrapper, icons
@@ -62,13 +65,28 @@ npx tauri icon public/icon.svg
 
 ## How it works
 
-- One transparent, always-on-top **overlay window per monitor**. In mouse mode it
-  is click-through and cannot take focus; in drawing mode it takes the mouse and
-  keyboard. It is hidden whenever nothing needs to be shown.
+- One transparent, always-on-top **overlay window per monitor** for drawings,
+  keystrokes, the clock and the timer. In mouse mode it is click-through and
+  cannot take focus; in drawing mode it takes the mouse and keyboard. It is
+  hidden whenever nothing needs to be shown.
+- The **pointer effects** (highlight, click rings, spotlight, crosshair, trail)
+  are not drawn by the web overlay. Each is a small native layered window that
+  ignores the mouse: the highlight is drawn once and then only moved; the
+  spotlight is a clear middle plus four plain dim rectangles; the crosshair is
+  two one-colour lines; the trail window is resized each frame to just fit the
+  trail. One thread (`win/fx.rs`) owns them. The mouse hook wakes it; it updates
+  everything once per screen refresh (all moves in one `DeferWindowPos` batch)
+  and sleeps when nothing changes. A full-screen web overlay had to repaint the
+  whole screen on every mouse move, which used most of a CPU core and slowed
+  video calls.
+- All windows share the WebView2 option `--disable-direct-composition`: with it a
+  frame of a full-screen see-through window costs about 2.5 times less CPU, and
+  the overlay stays properly see-through.
 - The **toolbar** is a non-focusable window, so clicking it never takes focus from
   the presentation program.
-- Pointer effects get the mouse position from a low-level mouse hook that is
-  installed only while an effect is on, coalesced to one update per 8 ms.
+- The low-level mouse hook is installed only while a pointer effect or the
+  keystroke display is on. It only wakes the effects thread; no mouse position
+  is sent to the web windows on every move.
 - The **keyboard hook** is installed only while the keystroke display is on.
   Characters are produced with `ToUnicodeEx` in the foreground window's layout,
   using the flag that leaves dead-key state untouched.

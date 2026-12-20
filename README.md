@@ -20,6 +20,7 @@ Zoom or Teams screen sharing — so your students always see exactly what you me
 - **Keystroke display** — shows shortcuts such as `Ctrl + C`, or what you type, in your own keyboard layout. "Shortcuts only" mode never shows normal typing (safe for passwords).
 - **Mouse trail** — flame, rising smoke, comet, sparkle, bubbles, confetti, rainbow, neon line or electric, in any colour, size and length. It can keep burning (or sparkling, circling …) while the mouse rests, or fade out — your choice.
 - **Crosshair guide lines** across the whole screen.
+- **Light on your computer** — the pointer effects are small native windows that only move with the mouse. They use about 1–3 % of one processor core even while the mouse moves, so they stay smooth during video calls and screen sharing.
 
 ### Draw on the screen
 - **Pen** with adjustable smoothing, and **highlighter**.
@@ -55,9 +56,9 @@ Download from the [Releases](https://github.com/Khairullah-Ibrahim-Khail/Lecture
 
 | File | Use it when |
 |---|---|
-| `Lecture Pointer_1.1.0_x64-setup.exe` | Normal install for your own user account. No administrator rights needed. |
-| `Lecture Pointer_1.1.0_x64_en-US.msi` | IT departments and Group Policy installs. |
-| `Lecture-Pointer-1.1.0-portable.zip` | No installation: unzip and run `Lecture Pointer.exe` (for example from a USB stick). |
+| `Lecture Pointer_1.1.1_x64-setup.exe` | Normal install for your own user account. No administrator rights needed. |
+| `Lecture Pointer_1.1.1_x64_en-US.msi` | IT departments and Group Policy installs. |
+| `Lecture-Pointer-1.1.1-portable.zip` | No installation: unzip and run `Lecture Pointer.exe` (for example from a USB stick). |
 
 Requires Windows 10 or 11 (64-bit) and the Microsoft Edge WebView2 Runtime, which
 Windows 11 and updated Windows 10 already include. The setup.exe installs it if it is missing.
@@ -141,7 +142,7 @@ Details are in [docs/BUILDING.md](docs/BUILDING.md).
 
 ```
 src-tauri/        Rust backend (Tauri 2): windows, settings, shortcuts, tray,
-                  mouse/keyboard hooks, magnifier, screen capture
+                  mouse/keyboard hooks, pointer effects, magnifier, screen capture
 src/overlay/      the transparent drawing layer and its canvas engine
 src/toolbar/      the floating toolbar (React)
 src/settings/     the settings window (React)

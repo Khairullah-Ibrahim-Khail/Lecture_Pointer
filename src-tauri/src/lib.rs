@@ -3,13 +3,19 @@
 //!
 //! Windows layout:
 //! - `toolbar`   the floating control bar (never steals focus from the slide app)
-//! - `overlay-N` one transparent, always-on-top window per monitor; it lets
-//!   the mouse through except while drawing
+//! - `overlay-N` one transparent, always-on-top window per monitor for the
+//!   drawings, keystrokes, clock and timer; it lets the mouse through except
+//!   while drawing, and is hidden when none of these is in use
 //! - `settings`  created when opened
+//!
+//! The pointer effects (highlight, click rings, spotlight, crosshair, trail)
+//! are small native windows instead (`effects`, `win::fx`): a full-screen web
+//! window repainted on every mouse move was far too heavy during video calls.
 //!
 //! Rust owns the settings and the run-time state and broadcasts both to every
 //! window; the windows render and send back small commands.
 
+mod effects;
 mod keys;
 mod logger;
 mod platform;
@@ -225,6 +231,7 @@ fn ensure_overlays(app: &AppHandle) {
             Some(w) => w,
             None => {
                 let built = WebviewWindowBuilder::new(app, &label, WebviewUrl::App("overlay.html".into()))
+                    .additional_browser_args(BROWSER_ARGS)
                     .title("Lecture Pointer overlay")
                     .transparent(true)
                     .decorations(false)
@@ -275,14 +282,10 @@ fn ensure_overlays(app: &AppHandle) {
     }
 }
 
-fn effects_on(s: &Settings, rt: &Runtime) -> bool {
-    s.highlight.enabled
-        || s.spotlight.enabled
-        || s.keystrokes.enabled
-        || s.extras.trail
-        || s.extras.crosshair
-        || s.extras.clock
-        || rt.timer.active
+/// Does the web overlay have something to show besides drawings?
+/// (Pointer effects are separate native windows.)
+fn overlay_extras_on(s: &Settings, rt: &Runtime) -> bool {
+    s.keystrokes.enabled || s.extras.clock || rt.timer.active
 }
 
 /// Show without taking focus. Our windows are created non-focusable, so the
@@ -299,7 +302,7 @@ fn sync(app: &AppHandle) {
     let s = lock(&st.settings).clone();
     let rt = lock(&st.rt).clone();
     let content = lock(&st.content).clone();
-    let effects = effects_on(&s, &rt);
+    let effects = overlay_extras_on(&s, &rt);
     for w in overlays(app) {
         let has = content.contains(w.label()) && !rt.hidden;
         let need = rt.drawing || rt.board != "none" || rt.frozen || effects || has;
@@ -325,10 +328,9 @@ fn sync(app: &AppHandle) {
         st.reset_keys.store(true, Ordering::Relaxed);
     }
     platform::input_wanted(mouse, s.keystrokes.enabled);
-    if mouse {
-        // Place pointer effects at once, without waiting for the mouse to move.
-        emit_cursor(app);
-    }
+    platform::fx_apply(&s);
+    // Tell the overlays which screen the pointer is on (for keystrokes and the drawing hint).
+    emit_cursor(app);
     st.shortcuts_only.store(s.keystrokes.mode == "shortcuts", Ordering::Relaxed);
     platform::lens(&s.magnifier, s.magnifier.enabled && !st.busy.load(Ordering::Relaxed));
     raise_toolbar(app);
@@ -342,7 +344,8 @@ fn sync(app: &AppHandle) {
     }
 }
 
-/// Send the pointer position to the overlay windows only (it is sent very often).
+/// Send the pointer position to the overlay windows only. Sent on changes
+/// and with each keystroke, never on every mouse move.
 fn emit_cursor(app: &AppHandle) {
     let p = platform::cursor_pos();
     let _ = app.emit_filter("lp://cursor", [p.0, p.1], |t| match t {
@@ -358,8 +361,9 @@ fn toolbar_shown(tb: &WebviewWindow) -> bool {
     tb.is_visible().unwrap_or(false) && !platform::is_minimized(hwnd_of(tb))
 }
 
-/// Put the toolbar above the overlays again (if it is showing).
+/// Put the pointer effects above the overlays, and the toolbar above both (if it is showing).
 fn raise_toolbar(app: &AppHandle) {
+    platform::fx_raise();
     if let Some(tb) = app.get_webview_window("toolbar") {
         if toolbar_shown(&tb) {
             platform::raise_topmost(hwnd_of(&tb));
@@ -468,6 +472,7 @@ fn open_settings(app: &AppHandle) {
         return;
     }
     let built = WebviewWindowBuilder::new(app, "settings", WebviewUrl::App("settings.html".into()))
+        .additional_browser_args(BROWSER_ARGS)
         .title("Lecture Pointer - Settings")
         .inner_size(1120.0, 780.0)
         .min_inner_size(860.0, 580.0)
@@ -677,9 +682,11 @@ fn with_snap<T>(app: &AppHandle, hide: &str, f: impl FnOnce() -> T) -> T {
         platform::lens(&s.magnifier, false);
     }
     let _ = app.emit("lp://snap", Snap { hide: hide.into() });
+    platform::fx_hide(hide != "none");
     std::thread::sleep(Duration::from_millis(220));
     let out = f();
     let _ = app.emit("lp://snap", Snap { hide: "none".into() });
+    platform::fx_hide(false);
     if toolbar_visible {
         if let Some(t) = app.get_webview_window("toolbar") {
             show_quietly(&t);
@@ -933,15 +940,8 @@ fn spawn_action(app: &AppHandle, name: &str) {
 
 // ---------------------------------------------------------------- input pump
 
-#[derive(Serialize, Clone)]
-struct ClickEvent {
-    x: i32,
-    y: i32,
-    button: u8,
-}
-
-/// Forward mouse and key events from the hooks to the overlays, at most one
-/// position per 8 ms.
+/// Forward mouse and key events from the hooks: pointer moves and clicks
+/// wake the effect windows, keystrokes go to the overlays.
 fn start_input_pump(app: AppHandle) {
     let (tx, rx) = std::sync::mpsc::channel::<platform::InputMsg>();
     platform::start_input(tx);
@@ -949,23 +949,16 @@ fn start_input_pump(app: AppHandle) {
         .name("input-pump".into())
         .spawn(move || {
             let mut fmt = keys::KeyFormatter::new();
-            let mut last = Instant::now() - Duration::from_secs(1);
-            let frame = Duration::from_millis(4);
             for msg in rx {
                 match msg {
                     platform::InputMsg::Move => {
-                        let el = last.elapsed();
-                        if el < frame {
-                            std::thread::sleep(frame - el);
-                        }
                         platform::move_handled();
-                        emit_cursor(&app);
-                        last = Instant::now();
+                        platform::fx_wake();
                     }
                     platform::InputMsg::Button { button, down } => {
                         if down {
                             let (x, y) = platform::cursor_pos();
-                            let _ = app.emit("lp://click", ClickEvent { x, y, button });
+                            platform::fx_click(x, y, button);
                         }
                     }
                     platform::InputMsg::Key { vk, scan, down } => {
@@ -976,6 +969,8 @@ fn start_input_pump(app: AppHandle) {
                         let only = st.shortcuts_only.load(Ordering::Relaxed);
                         let shift = fmt.shift_down();
                         if let Some(out) = fmt.feed(vk, down, only, || platform::key_char(vk, scan, shift)) {
+                            // Show it on the screen the pointer is on.
+                            emit_cursor(&app);
                             let _ = app.emit("lp://key", out);
                         }
                     }
@@ -1215,8 +1210,15 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
 
 // ---------------------------------------------------------------- run
 
+/// Browser engine options, the same for every window (WebView2 needs that).
+/// Besides the usual Tauri ones: turning off DirectComposition makes each frame
+/// of a full-screen see-through window about 2.5 times cheaper (measured on an
+/// Intel HD 5500 at 2560 x 1440), and the overlay stays properly see-through.
+const BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --disable-direct-composition";
+
 fn create_toolbar(app: &AppHandle, show: bool) -> tauri::Result<()> {
     let tb = WebviewWindowBuilder::new(app, "toolbar", WebviewUrl::App("toolbar.html".into()))
+        .additional_browser_args(BROWSER_ARGS)
         .title("Lecture Pointer")
         .transparent(true)
         .decorations(false)

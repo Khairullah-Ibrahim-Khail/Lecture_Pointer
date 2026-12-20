@@ -24,7 +24,6 @@ import {
   withAlpha,
   type Shape,
 } from './engine';
-import { Trail } from './trail';
 import './overlay.css';
 
 const win = getCurrentWindow();
@@ -39,12 +38,7 @@ root.innerHTML = `
   <img id="frozen" alt="" />
   <canvas id="ink"></canvas>
   <canvas id="live"></canvas>
-  <canvas id="trailfx"></canvas>
   <div id="fx">
-    <div id="spot"></div>
-    <div id="cross-h"></div><div id="cross-v"></div>
-    <div id="halo"></div>
-    <div id="clicks"></div>
     <div id="keys"></div>
     <div id="clock"></div>
     <div id="timer"><span class="t-label"></span><span class="t-value"></span><div class="t-bar"><i></i></div></div>
@@ -61,12 +55,6 @@ const live = $<HTMLCanvasElement>('live');
 const inkCtx = ink.getContext('2d')!;
 // Low-latency canvas for the stroke being drawn right now.
 const liveCtx = (live.getContext('2d', { desynchronized: true }) ?? live.getContext('2d'))!;
-const trailFx = new Trail($<HTMLCanvasElement>('trailfx'));
-const spot = $('spot');
-const crossH = $('cross-h');
-const crossV = $('cross-v');
-const halo = $('halo');
-const clicks = $('clicks');
 const keysEl = $('keys');
 const clockEl = $('clock');
 const timerEl = $('timer');
@@ -166,7 +154,6 @@ async function measure() {
     c.width = Math.round(window.innerWidth * dpr);
     c.height = Math.round(window.innerHeight * dpr);
   }
-  trailFx.resize(window.innerWidth, window.innerHeight, dpr);
   redrawInk();
   redrawLive();
 }
@@ -763,112 +750,21 @@ window.addEventListener('keydown', (e) => {
   }
 });
 
-// ------------------------------------------------------------------ pointer effects
+// ------------------------------------------------------------------ pointer position
 
-let cursorFrame = 0;
-let haloSize = 0;
-
-/** The pointer moved (screen pixels). Effects follow once per screen frame. */
+/**
+ * Where the pointer is (screen pixels). It decides which screen shows the
+ * keystrokes and the drawing hint. The pointer effects themselves (highlight,
+ * click rings, spotlight, crosshair, trail) are small native windows drawn by
+ * the app, not by this page.
+ */
 function applyCursor(px: number, py: number) {
-  const p = toLocal(px, py);
-  cursor = p;
+  cursor = toLocal(px, py);
+  keysEl.style.visibility = cursor.inside ? 'visible' : 'hidden';
+}
+
+function styleOverlay() {
   if (!S) return;
-  if (S.extras.trail && p.inside) {
-    trailFx.move(p.x, p.y, performance.now());
-    startTrail();
-  } else {
-    trailFx.leave();
-  }
-  if (!cursorFrame) cursorFrame = requestAnimationFrame(placeEffects);
-}
-
-/** Move the halo, spotlight and crosshair, snapped to whole screen pixels so thin lines stay crisp. */
-function placeEffects() {
-  cursorFrame = 0;
-  if (!S) return;
-  const p = cursor;
-  const x = Math.round(p.x * dpr) / dpr;
-  const y = Math.round(p.y * dpr) / dpr;
-  const h = S.highlight;
-  const showHalo = h.enabled && p.inside;
-  halo.style.display = showHalo ? 'block' : 'none';
-  if (showHalo) halo.style.transform = `translate3d(${x - haloSize / 2}px, ${y - haloSize / 2}px, 0)`;
-
-  const sp = S.spotlight;
-  const showSpot = sp.enabled && p.inside;
-  spot.style.display = showSpot ? 'block' : 'none';
-  if (showSpot) spot.style.transform = `translate3d(${x - sp.radius}px, ${y - sp.radius}px, 0)`;
-
-  const ch = S.extras.crosshair && p.inside;
-  crossH.style.display = ch ? 'block' : 'none';
-  crossV.style.display = ch ? 'block' : 'none';
-  if (ch) {
-    crossH.style.transform = `translate3d(0, ${y}px, 0)`;
-    crossV.style.transform = `translate3d(${x}px, 0, 0)`;
-  }
-  keysEl.style.visibility = p.inside ? 'visible' : 'hidden';
-}
-
-let trailRunning = false;
-function startTrail() {
-  if (trailRunning) return;
-  trailRunning = true;
-  requestAnimationFrame(trailFrame);
-}
-function trailFrame() {
-  if (trailFx.step(performance.now())) requestAnimationFrame(trailFrame);
-  else trailRunning = false;
-}
-
-const TARGET_SVG = (c: string, w: number) =>
-  `<svg viewBox="0 0 100 100" width="100%" height="100%" fill="none" stroke="${c}" stroke-width="${w}" stroke-linecap="round">` +
-  `<line x1="50" y1="2" x2="50" y2="24"/><line x1="50" y1="76" x2="50" y2="98"/>` +
-  `<line x1="2" y1="50" x2="24" y2="50"/><line x1="76" y1="50" x2="98" y2="50"/>` +
-  `<circle cx="50" cy="50" r="4" fill="${c}" stroke="none"/></svg>`;
-
-function styleEffects() {
-  if (!S) return;
-  const h = S.highlight;
-  const shape = h.shape;
-  haloSize = shape === 'dot' ? Math.max(10, h.size * 0.3) : h.size;
-  halo.className = `shape-${shape}`;
-  halo.style.width = `${haloSize}px`;
-  halo.style.height = `${haloSize}px`;
-  halo.style.setProperty('--c', h.color);
-  halo.style.setProperty('--rw', `${h.ringWidth}px`);
-  const ringLike = shape === 'ring' || shape === 'pulse' || shape === 'target';
-  halo.style.background =
-    shape === 'glow'
-      ? `radial-gradient(circle, ${withAlpha(h.color, h.opacity)} 0%, ${withAlpha(h.color, h.opacity * 0.45)} 38%, transparent 70%)`
-      : ringLike
-        ? 'transparent'
-        : withAlpha(h.color, shape === 'dot' ? Math.max(0.8, h.opacity) : h.opacity);
-  halo.style.borderWidth = shape === 'glow' ? '0' : shape === 'dot' ? '2px' : `${h.ringWidth}px`;
-  halo.style.borderColor = ringLike ? h.color : shape === 'dot' ? '#ffffff' : withAlpha(h.color, Math.min(1, h.opacity + 0.35));
-  halo.style.boxShadow = ringLike ? `0 0 12px ${withAlpha(h.color, 0.6)}` : shape === 'dot' ? '0 0 6px rgba(0,0,0,0.45)' : 'none';
-  halo.innerHTML = shape === 'target' ? TARGET_SVG(h.color, Math.max(3, (h.ringWidth / Math.max(16, h.size)) * 100)) : '';
-
-  const ex = S.extras;
-  trailFx.setOptions({ style: ex.trailStyle, color: ex.trailColor, size: ex.trailSize, length: ex.trailLength, idle: ex.trailIdle });
-
-  const sp = S.spotlight;
-  spot.style.width = `${sp.radius * 2}px`;
-  spot.style.height = `${sp.radius * 2}px`;
-  spot.style.borderRadius = sp.shape === 'circle' ? '50%' : '18px';
-  const dim = withAlpha(sp.color, sp.dim);
-  spot.style.boxShadow = sp.soft
-    ? `0 0 0 300vmax ${dim}, inset 0 0 ${sp.radius * 0.35}px ${sp.radius * 0.12}px ${dim}`
-    : `0 0 0 300vmax ${dim}`;
-
-  crossH.style.background = S.extras.crosshairColor;
-  crossV.style.background = S.extras.crosshairColor;
-  // Whole screen pixels only: a 2.5-pixel line (2 px at 125 % scaling) looks blurry and shimmers as it moves.
-  const line = Math.max(2, Math.round(2 * dpr)) / dpr;
-  crossH.style.height = `${line}px`;
-  crossH.style.marginTop = `${-Math.floor(line * dpr / 2) / dpr}px`;
-  crossV.style.width = `${line}px`;
-  crossV.style.marginLeft = `${-Math.floor(line * dpr / 2) / dpr}px`;
-
   const k = S.keystrokes;
   keysEl.className = `pos-${k.position} style-${k.style}`;
   keysEl.style.fontSize = `${k.size}px`;
@@ -877,38 +773,9 @@ function styleEffects() {
   timerEl.className = `corner ${S.timer.position}`;
   timerEl.style.fontSize = `${S.timer.size}px`;
 
-  // Effects off: hide right away (no mouse event needed).
-  if (!h.enabled) halo.style.display = 'none';
-  if (!sp.enabled) spot.style.display = 'none';
-  if (!S.extras.crosshair) {
-    crossH.style.display = 'none';
-    crossV.style.display = 'none';
-  }
-  if (!S.extras.trail) trailFx.clear();
   if (!k.enabled) keysEl.innerHTML = '';
-  applyCursor(cursor.x * dpr + origin.x, cursor.y * dpr + origin.y);
   updateClock();
   styleCursor();
-}
-
-function clickRing(px: number, py: number, button: number) {
-  if (!S || !S.highlight.enabled || !S.highlight.clicks) return;
-  const p = toLocal(px, py);
-  if (!p.inside) return;
-  const h = S.highlight;
-  const color = button === 1 ? h.rightColor : button === 2 ? h.middleColor : h.leftColor;
-  const el = document.createElement('div');
-  el.className = 'ring';
-  const size = Math.max(40, h.size * 0.9);
-  el.style.width = `${size}px`;
-  el.style.height = `${size}px`;
-  el.style.left = `${p.x - size / 2}px`;
-  el.style.top = `${p.y - size / 2}px`;
-  el.style.borderColor = color;
-  el.style.boxShadow = `0 0 10px ${withAlpha(color, 0.7)}`;
-  el.addEventListener('animationend', () => el.remove());
-  clicks.appendChild(el);
-  while (clicks.children.length > 12) clicks.firstChild?.remove();
 }
 
 // ------------------------------------------------------------------ keystrokes
@@ -956,13 +823,21 @@ function dropChip(c: Chip, now = false) {
 // ------------------------------------------------------------------ clock & timer
 
 let clockTimer = 0;
+/**
+ * Change the page only when a value really changes: every change makes the
+ * full-screen overlay draw a new frame, which costs processor time during calls.
+ */
+function setText(el: HTMLElement, text: string) {
+  if (el.textContent !== text) el.textContent = text;
+}
+function setStyle(el: HTMLElement, prop: 'display' | 'width', value: string) {
+  if (el.style[prop] !== value) el.style[prop] = value;
+}
+
 function updateClock() {
   const show = !!S?.extras.clock;
-  clockEl.style.display = show ? 'block' : 'none';
-  if (show) {
-    const d = new Date();
-    clockEl.textContent = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-  }
+  setStyle(clockEl, 'display', show ? 'block' : 'none');
+  if (show) setText(clockEl, new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
 }
 
 function fmt(ms: number): string {
@@ -979,20 +854,22 @@ let beeped = false;
 function updateTimer() {
   const t = R?.timer;
   if (!t?.active) {
-    timerEl.style.display = 'none';
+    setStyle(timerEl, 'display', 'none');
     beeped = false;
     return;
   }
-  timerEl.style.display = 'flex';
+  setStyle(timerEl, 'display', 'flex');
   const now = Date.now();
   const labelEl = timerEl.querySelector('.t-label') as HTMLElement;
   const valueEl = timerEl.querySelector('.t-value') as HTMLElement;
   const bar = timerEl.querySelector('.t-bar i') as HTMLElement;
   if (t.mode === 'countdown') {
     const left = t.paused ? t.pausedValue : t.endAt - now;
-    valueEl.textContent = fmt(Math.max(0, left));
-    labelEl.textContent = t.paused ? 'Paused' : left <= 0 ? "Time's up" : 'Time left';
-    bar.style.width = `${Math.max(0, Math.min(100, (left / Math.max(1, t.totalMs)) * 100))}%`;
+    setText(valueEl, fmt(Math.max(0, left)));
+    setText(labelEl, t.paused ? 'Paused' : left <= 0 ? "Time's up" : 'Time left');
+    // In half-percent steps: the bar moves about one pixel at a time.
+    const pct = Math.max(0, Math.min(100, (left / Math.max(1, t.totalMs)) * 100));
+    setStyle(bar, 'width', `${Math.ceil(pct * 2) / 2}%`);
     timerEl.classList.toggle('done', left <= 0);
     timerEl.classList.toggle('warn', left > 0 && left <= 60_000);
     if (left <= 0 && !beeped) {
@@ -1002,9 +879,9 @@ function updateTimer() {
     if (left > 0) beeped = false;
   } else {
     const el = t.paused ? t.pausedValue : now - t.startedAt;
-    valueEl.textContent = fmt(el);
-    labelEl.textContent = t.paused ? 'Paused' : 'Stopwatch';
-    bar.style.width = '0%';
+    setText(valueEl, fmt(el));
+    setText(labelEl, t.paused ? 'Paused' : 'Stopwatch');
+    setStyle(bar, 'width', '0%');
     timerEl.classList.remove('done', 'warn');
   }
 }
@@ -1157,7 +1034,6 @@ function styleCursor() {
 // ------------------------------------------------------------------ events from Rust
 
 void on<[number, number]>('lp://cursor', ([x, y]) => applyCursor(x, y));
-void on<{ x: number; y: number; button: number }>('lp://click', (c) => clickRing(c.x, c.y, c.button));
 void on<KeyOut>('lp://key', showKey);
 void on<Settings>('lp://settings', (s) => {
   // The selection box belongs to the Select tool; drop it when another tool is picked.
@@ -1166,7 +1042,7 @@ void on<Settings>('lp://settings', (s) => {
     requestLive();
   }
   S = s;
-  styleEffects();
+  styleOverlay();
   applyRuntime();
 });
 void on<Runtime>('lp://runtime', (r) => {
@@ -1205,7 +1081,7 @@ async function start(attempt = 0) {
     ]);
     if (!S) S = s;
     if (!R) R = r;
-    styleEffects();
+    styleOverlay();
     applyRuntime();
     const [cx, cy] = await api.cursorPos();
     applyCursor(cx, cy);

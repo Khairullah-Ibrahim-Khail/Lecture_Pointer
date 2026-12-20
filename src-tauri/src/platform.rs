@@ -19,7 +19,8 @@ pub struct Image {
 #[cfg(windows)]
 mod imp {
     use super::{Image, InputMsg};
-    use crate::settings::Magnifier;
+    use crate::effects::FxConfig;
+    use crate::settings::{Magnifier, Settings};
     use crate::win;
     use std::sync::mpsc::Sender;
 
@@ -96,6 +97,23 @@ mod imp {
         });
     }
 
+    /// Show the pointer effects (highlight, click rings, spotlight, crosshair, trail).
+    pub fn fx_apply(s: &Settings) {
+        win::fx::apply(FxConfig::from_settings(s))
+    }
+    pub fn fx_wake() {
+        win::fx::wake()
+    }
+    pub fn fx_click(x: i32, y: i32, button: u8) {
+        win::fx::click(x, y, button)
+    }
+    pub fn fx_hide(hidden: bool) {
+        win::fx::set_hidden(hidden)
+    }
+    pub fn fx_raise() {
+        win::fx::raise()
+    }
+
     pub fn capture(x: i32, y: i32, w: i32, h: i32) -> Result<Image, String> {
         let img = win::capture::capture_rect(x, y, w, h)?;
         Ok(Image { inner: img })
@@ -116,13 +134,14 @@ mod imp {
     pub fn shutdown() {
         win::hooks::stop();
         win::magnifier::stop();
+        win::fx::stop();
     }
 }
 
 #[cfg(not(windows))]
 mod imp {
     use super::{Image, InputMsg};
-    use crate::settings::Magnifier;
+    use crate::settings::{Magnifier, Settings};
     use std::sync::mpsc::Sender;
 
     pub struct ImageInner;
@@ -154,6 +173,11 @@ mod imp {
     pub fn input_wanted(_mouse: bool, _keys: bool) {}
     pub fn move_handled() {}
     pub fn lens(_m: &Magnifier, _enabled: bool) {}
+    pub fn fx_apply(_s: &Settings) {}
+    pub fn fx_wake() {}
+    pub fn fx_click(_x: i32, _y: i32, _button: u8) {}
+    pub fn fx_hide(_hidden: bool) {}
+    pub fn fx_raise() {}
     pub fn capture(_x: i32, _y: i32, _w: i32, _h: i32) -> Result<Image, String> {
         Err(UNSUPPORTED.into())
     }
