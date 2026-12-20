@@ -7,10 +7,29 @@ export function useLive() {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [runtime, setRuntime] = useState<Runtime | null>(null);
   useEffect(() => {
+    let alive = true;
     const offs: Promise<() => void>[] = [on<Settings>('lp://settings', setSettings), on<Runtime>('lp://runtime', setRuntime)];
-    void api.getSettings().then(setSettings);
-    void api.getRuntime().then(setRuntime);
-    return () => offs.forEach((p) => void p.then((f) => f()));
+    // Ask until the app answers: a request sent while the app is still starting
+    // can fail or never return, and the window must not stay empty.
+    const load = async (attempt: number) => {
+      try {
+        const [s, r] = await Promise.race([
+          Promise.all([api.getSettings(), api.getRuntime()]),
+          new Promise<never>((_, fail) => window.setTimeout(() => fail(new Error('no answer')), 2000)),
+        ]);
+        if (alive) {
+          setSettings(s);
+          setRuntime(r);
+        }
+      } catch {
+        if (alive && attempt < 60) window.setTimeout(() => void load(attempt + 1), 300);
+      }
+    };
+    void load(0);
+    return () => {
+      alive = false;
+      offs.forEach((p) => void p.then((f) => f()));
+    };
   }, []);
   return { settings, runtime, setSettings };
 }

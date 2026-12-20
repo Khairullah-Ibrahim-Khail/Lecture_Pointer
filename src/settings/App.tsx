@@ -20,6 +20,8 @@ import type { Patch, Settings, ShortcutAction, Tool } from '../shared/types';
 import { useLive, useToasts } from '../shared/useLive';
 import { Button, ColorInput, Kbd, Row, Section, Segmented, Slider, Toggle } from './ui';
 
+const DEVELOPER = 'Khairullah Ibrahim Khail';
+
 type Page = 'pointer' | 'spotlight' | 'magnifier' | 'keys' | 'drawing' | 'board' | 'shortcuts' | 'general' | 'about';
 
 const PAGES: { id: Page; label: string; icon: ComponentType<LucideProps> }[] = [
@@ -58,7 +60,7 @@ export function App() {
           <img src="/icon.svg" alt="" />
           <div>
             <b>Lecture Pointer</b>
-            <small>Settings</small>
+            <small>Developed by {DEVELOPER}</small>
           </div>
         </div>
         {PAGES.map((p) => (
@@ -115,6 +117,17 @@ const ResetBtn = ({ onClick }: { onClick: () => void }) => (
 
 // ------------------------------------------------------------------ pages
 
+const TRAIL_PRESETS: [string, string][] = [
+  ['Fire orange', '#ff7a18'],
+  ['Gas blue', '#2f8cff'],
+  ['Magic green', '#35e06b'],
+  ['Purple', '#b44dff'],
+  ['Pink', '#ff4fa3'],
+  ['Gold', '#ffd60a'],
+  ['White', '#f2f2f2'],
+  ['Dark grey (smoke)', '#5b5b66'],
+];
+
 function PointerPage({ s, patch, reset }: PageProps) {
   const h = s.highlight;
   return (
@@ -131,6 +144,10 @@ function PointerPage({ s, patch, reset }: PageProps) {
             options={[
               { value: 'circle', label: 'Filled circle' },
               { value: 'ring', label: 'Ring' },
+              { value: 'glow', label: 'Soft glow' },
+              { value: 'pulse', label: 'Pulsing ring' },
+              { value: 'target', label: 'Target' },
+              { value: 'dot', label: 'Small dot' },
               { value: 'square', label: 'Rounded square' },
             ]}
             onChange={(v) => void patch({ highlight: { shape: v } })}
@@ -164,11 +181,45 @@ function PointerPage({ s, patch, reset }: PageProps) {
         </Row>
       </Section>
       <Section title="Extra pointer effects">
-        <Row label="Mouse trail" hint="A short fading tail behind the pointer.">
+        <Row label="Mouse trail" hint="An effect that follows the pointer.">
           <Toggle value={s.extras.trail} onChange={(v) => void patch({ extras: { trail: v } })} />
         </Row>
-        <Row label="Trail colour">
-          <ColorInput value={s.extras.trailColor} onChange={(v) => void patch({ extras: { trailColor: v } })} />
+        <Row label="Trail style">
+          <Segmented
+            value={s.extras.trailStyle}
+            options={[
+              { value: 'flame', label: 'Flame' },
+              { value: 'smoke', label: 'Rising smoke' },
+              { value: 'comet', label: 'Comet' },
+              { value: 'sparkle', label: 'Sparkle' },
+              { value: 'bubbles', label: 'Bubbles' },
+              { value: 'confetti', label: 'Confetti' },
+              { value: 'rainbow', label: 'Rainbow' },
+              { value: 'line', label: 'Neon line' },
+              { value: 'electric', label: 'Electric' },
+            ]}
+            onChange={(v) => void patch({ extras: { trailStyle: v, trail: true } })}
+          />
+        </Row>
+        <Row label="Trail colour" hint="Flame: orange is classic fire, blue is a gas flame. Rainbow ignores the colour.">
+          <div className="buttons">
+            <ColorInput value={s.extras.trailColor} onChange={(v) => void patch({ extras: { trailColor: v } })} />
+            {TRAIL_PRESETS.map(([name, c]) => (
+              <button key={c} className="preset" title={name} style={{ background: c }} onClick={() => void patch({ extras: { trailColor: c } })} />
+            ))}
+          </div>
+        </Row>
+        <Row
+          label="Keep it alive when the mouse stops"
+          hint="On: the flame keeps burning, smoke keeps rising, sparkles keep twinkling and lines circle the pointer. Off: the effect fades out when the mouse stops."
+        >
+          <Toggle value={s.extras.trailIdle} onChange={(v) => void patch({ extras: { trailIdle: v } })} />
+        </Row>
+        <Row label="Trail size">
+          <Slider value={s.extras.trailSize} min={0.4} max={3} step={0.1} format={(v) => `${Math.round(v * 100)}%`} onChange={(v) => void patch({ extras: { trailSize: v } })} />
+        </Row>
+        <Row label="Trail length" hint="How long the trail stays behind the pointer.">
+          <Slider value={s.extras.trailLength} min={150} max={2500} step={50} format={(v) => `${(v / 1000).toFixed(2)} s`} onChange={(v) => void patch({ extras: { trailLength: v } })} />
         </Row>
         <Row label="Crosshair guide lines" hint="Thin lines across the whole screen through the pointer.">
           <Toggle value={s.extras.crosshair} onChange={(v) => void patch({ extras: { crosshair: v } })} />
@@ -374,6 +425,39 @@ function DrawingPage({ s, patch, reset }: PageProps) {
         </Row>
         <Row label="Laser colour">
           <ColorInput value={p.laserColor} onChange={(v) => void patch({ pen: { laserColor: v } })} />
+        </Row>
+      </Section>
+      <Section title="Numbered markers" desc="Click with the marker tool (key N) to drop 1, 2, 3… Numbering goes on by itself.">
+        <Row label="Style">
+          <Segmented
+            value={p.markerStyle}
+            options={[
+              { value: 'circle', label: 'Circle' },
+              { value: 'square', label: 'Square' },
+              { value: 'pin', label: 'Map pin' },
+              { value: 'outline', label: 'Outline' },
+              { value: 'badge', label: 'Badge' },
+            ]}
+            onChange={(v) => void patch({ pen: { markerStyle: v } })}
+          />
+        </Row>
+        <Row label="Numbering">
+          <Segmented
+            value={p.markerFormat}
+            options={[
+              { value: '123', label: '1 2 3' },
+              { value: 'ABC', label: 'A B C' },
+              { value: 'abc', label: 'a b c' },
+              { value: 'roman', label: 'i ii iii' },
+            ]}
+            onChange={(v) => void patch({ pen: { markerFormat: v } })}
+          />
+        </Row>
+        <Row label="A new colour for each number" hint="Each marker takes the next colour of the palette below.">
+          <Toggle value={p.markerAutoColor} onChange={(v) => void patch({ pen: { markerAutoColor: v } })} />
+        </Row>
+        <Row label="Start at" hint="The first number on an empty screen or board page.">
+          <Slider value={p.markerStart} min={1} max={99} step={1} format={(v) => String(Math.round(v))} onChange={(v) => void patch({ pen: { markerStart: v } })} />
         </Row>
       </Section>
       <Section title="Colour palette" desc="The eight toolbar colours. Keys 1–8 pick them while drawing.">
@@ -764,6 +848,7 @@ function AboutPage() {
       </Section>
       {info && (
         <Section title="About">
+          <Row label="Developer">{DEVELOPER}</Row>
           <Row label="Version">{info.version}</Row>
           <Row label="Monitors">{info.monitors}</Row>
           <Row label="Settings file">

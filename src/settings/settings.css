@@ -152,7 +152,7 @@ h1 {
   margin-top: 2px;
   color: var(--muted);
   font-size: 12px;
-  word-break: break-all;
+  overflow-wrap: break-word;
 }
 .row-control {
   display: flex;
@@ -403,4 +403,17 @@ code.path {
   font-size: 12px;
   color: var(--muted);
   word-break: break-all;
+}
+
+.preset {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.25);
+  cursor: pointer;
+}
+.preset:hover {
+  transform: scale(1.12);
+  border-color: #fff;
 }

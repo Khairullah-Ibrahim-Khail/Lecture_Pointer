@@ -22,13 +22,13 @@ npm run portable       # portable zip (after app:build)
 `npm run app:build` produces:
 
 - `src-tauri/target/release/lecture-pointer.exe`
-- `src-tauri/target/release/bundle/nsis/Lecture Pointer_1.0.0_x64-setup.exe` (per-user install, no admin)
-- `src-tauri/target/release/bundle/msi/Lecture Pointer_1.0.0_x64_en-US.msi`
+- `src-tauri/target/release/bundle/nsis/Lecture Pointer_1.1.0_x64-setup.exe` (per-user install, no admin)
+- `src-tauri/target/release/bundle/msi/Lecture Pointer_1.1.0_x64_en-US.msi`
 
 The first bundle step downloads the WiX and NSIS tools that Tauri uses
 (from GitHub); later builds use the cached copies.
 
-`npm run portable` writes `release/Lecture-Pointer-1.0.0-portable.zip`.
+`npm run portable` writes `release/Lecture-Pointer-1.1.0-portable.zip`.
 
 ## Project layout
 

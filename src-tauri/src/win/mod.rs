@@ -70,6 +70,24 @@ pub fn raise_topmost(h: isize) {
     }
 }
 
+/// Minimize to the taskbar without moving focus to some other window.
+pub fn minimize_quietly(h: isize) {
+    unsafe {
+        let _ = ShowWindow(hwnd(h), SW_SHOWMINNOACTIVE);
+    }
+}
+
+/// Bring a minimized window back without taking focus from the app in front.
+pub fn restore_quietly(h: isize) {
+    unsafe {
+        let _ = ShowWindow(hwnd(h), SW_SHOWNOACTIVATE);
+    }
+}
+
+pub fn is_minimized(h: isize) -> bool {
+    is_window(h) && unsafe { IsIconic(hwnd(h)).as_bool() }
+}
+
 /// The character a key produces in the keyboard layout of the app in front,
 /// without disturbing that app's dead-key state.
 pub fn key_char(vk: u32, scan: u32, shift: bool) -> Option<String> {

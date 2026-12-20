@@ -2,7 +2,7 @@
 // rendering onto a 2D canvas. No DOM or Tauri access here, so it is tested
 // directly (tests/engine.test.ts).
 
-import type { Fill, StampKind } from '../shared/types';
+import type { Fill, MarkerFormat, MarkerStyle, StampKind } from '../shared/types';
 
 interface Base {
   id: number;
@@ -29,7 +29,16 @@ type BoxShape = Base & {
   radius?: number;
 };
 type TextShape = Base & { kind: 'text'; x: number; y: number; text: string; size: number; w: number; h: number };
-type MarkerShape = Base & { kind: 'marker'; x: number; y: number; n: number; size: number };
+type MarkerShape = Base & {
+  kind: 'marker';
+  x: number;
+  y: number;
+  n: number;
+  size: number;
+  /** Older markers have neither: a circle showing the plain number. */
+  style?: MarkerStyle;
+  label?: string;
+};
 export type StampShape = Base & { kind: 'stamp'; x: number; y: number; stamp: StampKind; size: number };
 
 export type Shape = StrokeShape | LineShape | BoxShape | TextShape | MarkerShape | StampShape;
@@ -224,6 +233,51 @@ function markerRadius(size: number): number {
   return Math.max(12, size * 0.62);
 }
 
+/** Where a marker's round head sits (a pin's head is above its tip). */
+function markerHead(s: MarkerShape): { x: number; y: number; r: number } {
+  const r = markerRadius(s.size);
+  return s.style === 'pin' ? { x: s.x, y: s.y - r * 1.55, r } : { x: s.x, y: s.y, r };
+}
+
+/** Half the width of a marker's body (badges grow with longer labels). */
+function markerHalfWidth(s: MarkerShape): number {
+  const r = markerRadius(s.size);
+  const len = (s.label ?? String(s.n)).length;
+  return s.style === 'badge' ? r * Math.max(1, 0.55 + len * 0.42) : r;
+}
+
+const ROMAN: [number, string][] = [
+  [1000, 'm'], [900, 'cm'], [500, 'd'], [400, 'cd'], [100, 'c'], [90, 'xc'],
+  [50, 'l'], [40, 'xl'], [10, 'x'], [9, 'ix'], [5, 'v'], [4, 'iv'], [1, 'i'],
+];
+
+/** The text a marker shows for number `n`: 1 2 3, A B C, a b c or i ii iii. */
+export function markerLabel(n: number, format: MarkerFormat): string {
+  n = Math.max(1, Math.floor(n));
+  if (format === 'ABC' || format === 'abc') {
+    let out = '';
+    let v = n;
+    while (v > 0) {
+      v -= 1;
+      out = String.fromCharCode(65 + (v % 26)) + out;
+      v = Math.floor(v / 26);
+    }
+    return format === 'abc' ? out.toLowerCase() : out;
+  }
+  if (format === 'roman') {
+    let out = '';
+    let v = n;
+    for (const [k, r] of ROMAN) {
+      while (v >= k) {
+        out += r;
+        v -= k;
+      }
+    }
+    return out;
+  }
+  return String(n);
+}
+
 function bounds(s: Shape): Rect {
   switch (s.kind) {
     case 'pen':
@@ -263,8 +317,10 @@ function bounds(s: Shape): Rect {
     case 'text':
       return { x: s.x, y: s.y, w: s.w, h: s.h };
     case 'marker': {
-      const r = markerRadius(s.size);
-      return { x: s.x - r, y: s.y - r, w: r * 2, h: r * 2 };
+      const h = markerHead(s);
+      const w = markerHalfWidth(s);
+      const bottom = s.style === 'pin' ? s.y : h.y + h.r;
+      return { x: h.x - w, y: h.y - h.r, w: w * 2, h: bottom - (h.y - h.r) };
     }
     case 'stamp':
       return { x: s.x - s.size / 2, y: s.y - s.size / 2, w: s.size, h: s.size };
@@ -348,6 +404,7 @@ export function hitTest(s: Shape, x: number, y: number, tol = 6): boolean {
     case 'stamp':
       return inside(bounds(s), x, y, tol);
     case 'marker':
+      if (s.style === 'badge' || s.style === 'square' || s.style === 'pin') return inside(bounds(s), x, y, tol);
       return Math.hypot(x - s.x, y - s.y) <= markerRadius(s.size) + tol;
   }
 }
@@ -385,13 +442,57 @@ export function isExpired(s: Shape, now: number): boolean {
   return s.fadeMs > 0 && now >= s.createdAt + s.fadeMs;
 }
 
-export function nextMarkerNumber(shapes: Shape[]): number {
+/** The next number: one more than the highest so far, or `start` on an empty page. */
+export function nextMarkerNumber(shapes: Shape[], start = 1): number {
   let n = 0;
   for (const s of shapes) if (s.kind === 'marker') n = Math.max(n, s.n);
-  return n + 1;
+  return n ? n + 1 : Math.max(1, Math.floor(start));
 }
 
 // ------------------------------------------------------------------ render
+
+function drawMarker(ctx: CanvasRenderingContext2D, s: MarkerShape) {
+  const style = s.style ?? 'circle';
+  const label = s.label ?? String(s.n);
+  const { x, y, r } = markerHead(s);
+  const edge = contrast(s.color) === '#ffffff' ? 'rgba(255,255,255,0.9)' : 'rgba(0,0,0,0.6)';
+  ctx.beginPath();
+  switch (style) {
+    case 'square':
+      ctx.roundRect(x - r, y - r, r * 2, r * 2, r * 0.32);
+      break;
+    case 'badge': {
+      const w = markerHalfWidth(s);
+      ctx.roundRect(x - w, y - r * 0.82, w * 2, r * 1.64, r * 0.82);
+      break;
+    }
+    case 'pin': {
+      // A map pin: round head, point exactly where the teacher clicked.
+      const a = Math.asin(1 / 1.55);
+      ctx.moveTo(s.x, s.y);
+      ctx.arc(x, y, r, Math.PI / 2 + a, Math.PI / 2 - a);
+      ctx.closePath();
+      break;
+    }
+    default:
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+  }
+  const outline = style === 'outline';
+  ctx.fillStyle = outline ? 'rgba(255,255,255,0.92)' : s.color;
+  ctx.shadowColor = 'rgba(0,0,0,0.35)';
+  ctx.shadowBlur = 6;
+  ctx.fill();
+  ctx.shadowBlur = 0;
+  ctx.lineWidth = outline ? Math.max(3, r * 0.2) : Math.max(2, r * 0.12);
+  ctx.strokeStyle = outline ? s.color : edge;
+  ctx.stroke();
+  ctx.fillStyle = outline ? s.color : contrast(s.color);
+  const fit = style === 'badge' ? 1.05 : label.length > 2 ? 0.7 : label.length > 1 ? 0.95 : 1.15;
+  ctx.font = `800 ${r * fit}px ${FONT}`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(label, x, y + r * 0.05, (style === 'badge' ? markerHalfWidth(s) : r) * 1.7);
+}
 
 const FONT = '"Segoe UI", "Noto Naskh Arabic", "Noto Sans", system-ui, sans-serif';
 
@@ -618,25 +719,9 @@ export function drawShape(ctx: CanvasRenderingContext2D, s: Shape, alpha = 1) {
       });
       break;
     }
-    case 'marker': {
-      const r = markerRadius(s.size);
-      ctx.beginPath();
-      ctx.arc(s.x, s.y, r, 0, Math.PI * 2);
-      ctx.fillStyle = s.color;
-      ctx.shadowColor = 'rgba(0,0,0,0.35)';
-      ctx.shadowBlur = 6;
-      ctx.fill();
-      ctx.shadowBlur = 0;
-      ctx.lineWidth = Math.max(2, r * 0.12);
-      ctx.strokeStyle = contrast(s.color) === '#ffffff' ? 'rgba(255,255,255,0.9)' : 'rgba(0,0,0,0.6)';
-      ctx.stroke();
-      ctx.fillStyle = contrast(s.color);
-      ctx.font = `800 ${r * (s.n > 9 ? 0.95 : 1.15)}px ${FONT}`;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(String(s.n), s.x, s.y + r * 0.05);
+    case 'marker':
+      drawMarker(ctx, s);
       break;
-    }
     case 'stamp':
       drawStamp(ctx, s);
       break;

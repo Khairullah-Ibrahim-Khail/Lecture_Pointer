@@ -40,6 +40,15 @@ mod imp {
     pub fn raise_topmost(h: isize) {
         win::raise_topmost(h)
     }
+    pub fn minimize_quietly(h: isize) {
+        win::minimize_quietly(h)
+    }
+    pub fn restore_quietly(h: isize) {
+        win::restore_quietly(h)
+    }
+    pub fn is_minimized(h: isize) -> bool {
+        win::is_minimized(h)
+    }
     pub fn key_char(vk: u32, scan: u32, shift: bool) -> Option<String> {
         win::key_char(vk, scan, shift)
     }
@@ -129,6 +138,11 @@ mod imp {
     pub fn restore_foreground(_h: isize) {}
     pub fn force_foreground(_h: isize) {}
     pub fn raise_topmost(_h: isize) {}
+    pub fn minimize_quietly(_h: isize) {}
+    pub fn restore_quietly(_h: isize) {}
+    pub fn is_minimized(_h: isize) -> bool {
+        false
+    }
     pub fn key_char(_vk: u32, _scan: u32, _shift: bool) -> Option<String> {
         None
     }

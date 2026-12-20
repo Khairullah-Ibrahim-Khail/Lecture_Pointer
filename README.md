@@ -1,5 +1,7 @@
 # Lecture Pointer
 
+**Developed by [Khairullah Ibrahim Khail](https://github.com/Khairullah-Ibrahim-Khail)**
+
 **Point, highlight and draw on your screen while you teach.**
 
 Lecture Pointer is a free Windows tool for teachers, trainers and online tutors.
@@ -11,12 +13,13 @@ Zoom or Teams screen sharing — so your students always see exactly what you me
 ## Features
 
 ### Keep attention on the pointer
-- **Pointer highlight** — a coloured circle, ring or square follows the mouse.
+- **Pointer highlight** — a filled circle, ring, soft glow, pulsing ring, target, dot or rounded square follows the mouse.
 - **Click rings** — every click shows a ring (different colours for the left, right and middle button).
 - **Spotlight** — dims the whole screen except a circle or rounded square around the mouse.
 - **Magnifier** — a live zoom lens (rectangle or round) that follows the mouse; clicks go straight through it.
 - **Keystroke display** — shows shortcuts such as `Ctrl + C`, or what you type, in your own keyboard layout. "Shortcuts only" mode never shows normal typing (safe for passwords).
-- **Mouse trail** and **crosshair guide lines**.
+- **Mouse trail** — flame, rising smoke, comet, sparkle, bubbles, confetti, rainbow, neon line or electric, in any colour, size and length. It can keep burning (or sparkling, circling …) while the mouse rests, or fade out — your choice.
+- **Crosshair guide lines** across the whole screen.
 
 ### Draw on the screen
 - **Pen** with adjustable smoothing, and **highlighter**.
@@ -24,7 +27,7 @@ Zoom or Teams screen sharing — so your students always see exactly what you me
 - **Rectangle, ellipse, circle (from the centre), triangle, diamond, star, hexagon, speech bubble**.
 - **Sharp or rounded corners**, with an adjustable corner size (S / M / L / XL, or an exact slider in Settings).
 - **Fill**: none, light or solid. **Dashed lines**. 8-colour palette plus any colour, 4 line widths.
-- **Text**, **numbered markers** (1, 2, 3 …), **stamps** (✓ ✗ ★ ♥ ? !).
+- **Text**, **stamps** (✓ ✗ ★ ♥ ? !) and **numbered markers** that count by themselves: circle, square, map pin, outline or badge; 1 2 3, A B C, a b c or i ii iii; optionally a new colour for each number.
 - **Laser pointer** with a fading trail, and **fading ink** that disappears by itself.
 - **Select, move and delete** drawings, **object eraser**, **undo / redo**, **clear**, **hide / show**.
 - Hold `Shift` for straight lines, squares and circles; hold `Ctrl` to draw shapes from the centre.
@@ -39,7 +42,7 @@ Zoom or Teams screen sharing — so your students always see exactly what you me
 - **Save** the screen with your drawings as a PNG picture, or **copy** it to the clipboard.
 
 ### Made for real classrooms
-- A floating **toolbar** (full or compact) that never takes keyboard focus, so a presentation clicker and the arrow keys keep controlling PowerPoint.
+- A floating **toolbar** (full or compact) that never takes keyboard focus, so a presentation clicker and the arrow keys keep controlling PowerPoint. Drag it anywhere (it remembers the place), minimize it to the taskbar, or close the app from it.
 - Global **shortcuts** you can change, a tray icon, and **start with Windows**.
 - Each monitor gets its own drawing layer, and display scaling (125 %, 150 % …) is handled.
 - **Command line actions** for clickers, Stream Deck and scripts.
@@ -52,9 +55,9 @@ Download from the [Releases](https://github.com/Khairullah-Ibrahim-Khail/Lecture
 
 | File | Use it when |
 |---|---|
-| `Lecture Pointer_1.0.0_x64-setup.exe` | Normal install for your own user account. No administrator rights needed. |
-| `Lecture Pointer_1.0.0_x64_en-US.msi` | IT departments and Group Policy installs. |
-| `Lecture-Pointer-1.0.0-portable.zip` | No installation: unzip and run `Lecture Pointer.exe` (for example from a USB stick). |
+| `Lecture Pointer_1.1.0_x64-setup.exe` | Normal install for your own user account. No administrator rights needed. |
+| `Lecture Pointer_1.1.0_x64_en-US.msi` | IT departments and Group Policy installs. |
+| `Lecture-Pointer-1.1.0-portable.zip` | No installation: unzip and run `Lecture Pointer.exe` (for example from a USB stick). |
 
 Requires Windows 10 or 11 (64-bit) and the Microsoft Edge WebView2 Runtime, which
 Windows 11 and updated Windows 10 already include. The setup.exe installs it if it is missing.

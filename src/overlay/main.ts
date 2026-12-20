@@ -12,6 +12,7 @@ import {
   fadeAlpha,
   hitTest,
   isExpired,
+  markerLabel,
   measureText,
   moveShape,
   newId,
@@ -23,6 +24,7 @@ import {
   withAlpha,
   type Shape,
 } from './engine';
+import { Trail } from './trail';
 import './overlay.css';
 
 const win = getCurrentWindow();
@@ -37,6 +39,7 @@ root.innerHTML = `
   <img id="frozen" alt="" />
   <canvas id="ink"></canvas>
   <canvas id="live"></canvas>
+  <canvas id="trailfx"></canvas>
   <div id="fx">
     <div id="spot"></div>
     <div id="cross-h"></div><div id="cross-v"></div>
@@ -58,6 +61,7 @@ const live = $<HTMLCanvasElement>('live');
 const inkCtx = ink.getContext('2d')!;
 // Low-latency canvas for the stroke being drawn right now.
 const liveCtx = (live.getContext('2d', { desynchronized: true }) ?? live.getContext('2d'))!;
+const trailFx = new Trail($<HTMLCanvasElement>('trailfx'));
 const spot = $('spot');
 const crossH = $('cross-h');
 const crossV = $('cross-v');
@@ -162,6 +166,7 @@ async function measure() {
     c.width = Math.round(window.innerWidth * dpr);
     c.height = Math.round(window.innerHeight * dpr);
   }
+  trailFx.resize(window.innerWidth, window.innerHeight, dpr);
   redrawInk();
   redrawLive();
 }
@@ -227,7 +232,7 @@ function startAnimation() {
 }
 
 function frame() {
-  const busy = hasFading() || laser.length > 0 || trail.length > 0;
+  const busy = hasFading() || laser.length > 0;
   if (hasFading()) {
     sweepExpired();
     redrawInk();
@@ -254,9 +259,7 @@ let dragging: { id: number; x0: number; y0: number; dx: number; dy: number; shap
 const erasing = new Set<number>();
 let eraserPos: { x: number; y: number } | null = null;
 const laser: { x: number; y: number; t: number }[] = [];
-const trail: { x: number; y: number; t: number }[] = [];
 const LASER_MS = 420;
-const TRAIL_MS = 380;
 
 function base() {
   const p = S!.pen;
@@ -329,7 +332,7 @@ function redrawLive() {
     const s = shapes().find((x) => x.id === selectedId);
     if (s) drawSelection(liveCtx, s);
   }
-  if (eraserPos && S?.pen.tool === 'eraser') {
+  if (eraserPos && S?.pen.tool === 'eraser' && !eraserCursorOk()) {
     liveCtx.save();
     liveCtx.strokeStyle = 'rgba(255,255,255,0.95)';
     liveCtx.lineWidth = 2;
@@ -372,28 +375,16 @@ function redrawLive() {
     liveCtx.fill();
     liveCtx.restore();
   }
-
-  // Mouse trail (pointer effect, works in both modes).
-  while (trail.length && now - trail[0].t > TRAIL_MS) trail.shift();
-  if (trail.length > 1 && S?.extras.trail) {
-    liveCtx.save();
-    liveCtx.lineCap = 'round';
-    for (let i = 1; i < trail.length; i++) {
-      const a = 1 - (now - trail[i].t) / TRAIL_MS;
-      liveCtx.strokeStyle = withAlpha(S.extras.trailColor, a * 0.8);
-      liveCtx.lineWidth = 2 + a * 8;
-      liveCtx.beginPath();
-      liveCtx.moveTo(trail[i - 1].x, trail[i - 1].y);
-      liveCtx.lineTo(trail[i].x, trail[i].y);
-      liveCtx.stroke();
-    }
-    liveCtx.restore();
-  }
 }
 let laserDot: { x: number; y: number } | null = null;
 
 function eraserRadius() {
   return Math.max(10, (S?.pen.width ?? 4) * 3);
+}
+
+/** The eraser ring can be the system cursor (no lag) while it fits the 128 px cursor limit. */
+function eraserCursorOk() {
+  return eraserRadius() * 2 + 4 <= 128;
 }
 
 // ------------------------------------------------------------------ pointer input (draw mode)
@@ -426,7 +417,21 @@ live.addEventListener('pointerdown', (e) => {
       return;
     }
     case 'marker': {
-      const s: Shape = { ...base(), kind: 'marker', x, y, n: nextMarkerNumber(list), size: S.pen.fontSize };
+      const p = S.pen;
+      const n = nextMarkerNumber(list, p.markerStart);
+      const pal = p.palette.length ? p.palette : [p.color];
+      const color = p.markerAutoColor ? pal[(((n - p.markerStart) % pal.length) + pal.length) % pal.length] : p.color;
+      const s: Shape = {
+        ...base(),
+        color,
+        kind: 'marker',
+        x,
+        y,
+        n,
+        size: p.fontSize,
+        style: p.markerStyle,
+        label: markerLabel(n, p.markerFormat),
+      };
       commit(list, [...list, s]);
       return;
     }
@@ -442,7 +447,8 @@ live.addEventListener('pointerdown', (e) => {
       return;
     case 'eraser':
       erasing.clear();
-      eraseAt(x, y);
+      eraserPos = { x, y };
+      eraseAt(x, y, x, y);
       return;
     case 'select': {
       const hit = pick(list, x, y, 8);
@@ -469,9 +475,10 @@ live.addEventListener('pointermove', (e) => {
     return;
   }
   if (tool === 'eraser') {
+    const from = eraserPos ?? { x, y };
     eraserPos = { x, y };
-    if (e.buttons & 1) eraseAt(x, y);
-    requestLive();
+    if (e.buttons & 1) eraseAt(from.x, from.y, x, y);
+    if (!eraserCursorOk()) requestLive();
     return;
   }
   if (dragging) {
@@ -567,10 +574,34 @@ live.addEventListener('dblclick', (e) => {
   }
 });
 
-function eraseAt(x: number, y: number) {
+/** Erase everything the eraser touches on its way from (x0, y0) to (x1, y1). */
+function eraseAt(x0: number, y0: number, x1: number, y1: number) {
   const r = eraserRadius();
-  for (const s of shapes()) if (!erasing.has(s.id) && hitTest(s, x, y, r)) erasing.add(s.id);
-  redrawInk();
+  const steps = Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0) / (r * 0.5)));
+  let changed = false;
+  for (const s of shapes()) {
+    if (erasing.has(s.id)) continue;
+    for (let i = 0; i <= steps; i++) {
+      const k = i / steps;
+      if (hitTest(s, x0 + (x1 - x0) * k, y0 + (y1 - y0) * k, r)) {
+        erasing.add(s.id);
+        changed = true;
+        break;
+      }
+    }
+  }
+  if (changed) requestInk();
+}
+
+let inkPending = false;
+/** Redraw the drawings once per screen frame, however many changes arrive. */
+function requestInk() {
+  if (inkPending) return;
+  inkPending = true;
+  requestAnimationFrame(() => {
+    inkPending = false;
+    redrawInk();
+  });
 }
 
 // ------------------------------------------------------------------ text tool
@@ -734,45 +765,91 @@ window.addEventListener('keydown', (e) => {
 
 // ------------------------------------------------------------------ pointer effects
 
+let cursorFrame = 0;
+let haloSize = 0;
+
+/** The pointer moved (screen pixels). Effects follow once per screen frame. */
 function applyCursor(px: number, py: number) {
   const p = toLocal(px, py);
   cursor = p;
   if (!S) return;
+  if (S.extras.trail && p.inside) {
+    trailFx.move(p.x, p.y, performance.now());
+    startTrail();
+  } else {
+    trailFx.leave();
+  }
+  if (!cursorFrame) cursorFrame = requestAnimationFrame(placeEffects);
+}
+
+/** Move the halo, spotlight and crosshair, snapped to whole screen pixels so thin lines stay crisp. */
+function placeEffects() {
+  cursorFrame = 0;
+  if (!S) return;
+  const p = cursor;
+  const x = Math.round(p.x * dpr) / dpr;
+  const y = Math.round(p.y * dpr) / dpr;
   const h = S.highlight;
   const showHalo = h.enabled && p.inside;
   halo.style.display = showHalo ? 'block' : 'none';
-  if (showHalo) halo.style.transform = `translate(${p.x - h.size / 2}px, ${p.y - h.size / 2}px)`;
+  if (showHalo) halo.style.transform = `translate3d(${x - haloSize / 2}px, ${y - haloSize / 2}px, 0)`;
 
   const sp = S.spotlight;
   const showSpot = sp.enabled && p.inside;
   spot.style.display = showSpot ? 'block' : 'none';
-  if (showSpot) spot.style.transform = `translate(${p.x - sp.radius}px, ${p.y - sp.radius}px)`;
+  if (showSpot) spot.style.transform = `translate3d(${x - sp.radius}px, ${y - sp.radius}px, 0)`;
 
   const ch = S.extras.crosshair && p.inside;
   crossH.style.display = ch ? 'block' : 'none';
   crossV.style.display = ch ? 'block' : 'none';
   if (ch) {
-    crossH.style.transform = `translateY(${p.y}px)`;
-    crossV.style.transform = `translateX(${p.x}px)`;
-  }
-  if (S.extras.trail && p.inside) {
-    trail.push({ x: p.x, y: p.y, t: Date.now() });
-    startAnimation();
+    crossH.style.transform = `translate3d(0, ${y}px, 0)`;
+    crossV.style.transform = `translate3d(${x}px, 0, 0)`;
   }
   keysEl.style.visibility = p.inside ? 'visible' : 'hidden';
 }
 
+let trailRunning = false;
+function startTrail() {
+  if (trailRunning) return;
+  trailRunning = true;
+  requestAnimationFrame(trailFrame);
+}
+function trailFrame() {
+  if (trailFx.step(performance.now())) requestAnimationFrame(trailFrame);
+  else trailRunning = false;
+}
+
+const TARGET_SVG = (c: string, w: number) =>
+  `<svg viewBox="0 0 100 100" width="100%" height="100%" fill="none" stroke="${c}" stroke-width="${w}" stroke-linecap="round">` +
+  `<line x1="50" y1="2" x2="50" y2="24"/><line x1="50" y1="76" x2="50" y2="98"/>` +
+  `<line x1="2" y1="50" x2="24" y2="50"/><line x1="76" y1="50" x2="98" y2="50"/>` +
+  `<circle cx="50" cy="50" r="4" fill="${c}" stroke="none"/></svg>`;
+
 function styleEffects() {
   if (!S) return;
   const h = S.highlight;
-  halo.className = `shape-${h.shape}`;
-  halo.style.width = `${h.size}px`;
-  halo.style.height = `${h.size}px`;
+  const shape = h.shape;
+  haloSize = shape === 'dot' ? Math.max(10, h.size * 0.3) : h.size;
+  halo.className = `shape-${shape}`;
+  halo.style.width = `${haloSize}px`;
+  halo.style.height = `${haloSize}px`;
   halo.style.setProperty('--c', h.color);
-  halo.style.background = h.shape === 'ring' ? 'transparent' : withAlpha(h.color, h.opacity);
-  halo.style.borderWidth = `${h.ringWidth}px`;
-  halo.style.borderColor = h.shape === 'ring' ? h.color : withAlpha(h.color, Math.min(1, h.opacity + 0.35));
-  halo.style.boxShadow = h.shape === 'ring' ? `0 0 12px ${withAlpha(h.color, 0.6)}` : 'none';
+  halo.style.setProperty('--rw', `${h.ringWidth}px`);
+  const ringLike = shape === 'ring' || shape === 'pulse' || shape === 'target';
+  halo.style.background =
+    shape === 'glow'
+      ? `radial-gradient(circle, ${withAlpha(h.color, h.opacity)} 0%, ${withAlpha(h.color, h.opacity * 0.45)} 38%, transparent 70%)`
+      : ringLike
+        ? 'transparent'
+        : withAlpha(h.color, shape === 'dot' ? Math.max(0.8, h.opacity) : h.opacity);
+  halo.style.borderWidth = shape === 'glow' ? '0' : shape === 'dot' ? '2px' : `${h.ringWidth}px`;
+  halo.style.borderColor = ringLike ? h.color : shape === 'dot' ? '#ffffff' : withAlpha(h.color, Math.min(1, h.opacity + 0.35));
+  halo.style.boxShadow = ringLike ? `0 0 12px ${withAlpha(h.color, 0.6)}` : shape === 'dot' ? '0 0 6px rgba(0,0,0,0.45)' : 'none';
+  halo.innerHTML = shape === 'target' ? TARGET_SVG(h.color, Math.max(3, (h.ringWidth / Math.max(16, h.size)) * 100)) : '';
+
+  const ex = S.extras;
+  trailFx.setOptions({ style: ex.trailStyle, color: ex.trailColor, size: ex.trailSize, length: ex.trailLength, idle: ex.trailIdle });
 
   const sp = S.spotlight;
   spot.style.width = `${sp.radius * 2}px`;
@@ -785,6 +862,12 @@ function styleEffects() {
 
   crossH.style.background = S.extras.crosshairColor;
   crossV.style.background = S.extras.crosshairColor;
+  // Whole screen pixels only: a 2.5-pixel line (2 px at 125 % scaling) looks blurry and shimmers as it moves.
+  const line = Math.max(2, Math.round(2 * dpr)) / dpr;
+  crossH.style.height = `${line}px`;
+  crossH.style.marginTop = `${-Math.floor(line * dpr / 2) / dpr}px`;
+  crossV.style.width = `${line}px`;
+  crossV.style.marginLeft = `${-Math.floor(line * dpr / 2) / dpr}px`;
 
   const k = S.keystrokes;
   keysEl.className = `pos-${k.position} style-${k.style}`;
@@ -801,7 +884,7 @@ function styleEffects() {
     crossH.style.display = 'none';
     crossV.style.display = 'none';
   }
-  if (!S.extras.trail) trail.length = 0;
+  if (!S.extras.trail) trailFx.clear();
   if (!k.enabled) keysEl.innerHTML = '';
   applyCursor(cursor.x * dpr + origin.x, cursor.y * dpr + origin.y);
   updateClock();
@@ -1049,8 +1132,18 @@ function styleCursor() {
     case 'text':
       live.style.cursor = 'text';
       break;
+    case 'eraser': {
+      if (!eraserCursorOk()) {
+        live.style.cursor = 'none';
+        break;
+      }
+      const r = eraserRadius();
+      const size = Math.ceil(r * 2 + 4);
+      const svg = `<svg xmlns='http://www.w3.org/2000/svg' width='${size}' height='${size}'><circle cx='${size / 2}' cy='${size / 2}' r='${r}' fill='rgba(255,255,255,0.12)' stroke='black' stroke-opacity='0.55' stroke-width='3'/><circle cx='${size / 2}' cy='${size / 2}' r='${r}' fill='none' stroke='white' stroke-width='1.5'/></svg>`;
+      live.style.cursor = svgCursor(svg, size / 2, size / 2, 'crosshair');
+      break;
+    }
     case 'laser':
-    case 'eraser':
       live.style.cursor = 'none';
       break;
     case 'select':
@@ -1102,14 +1195,22 @@ void on<{ hide: 'none' | 'effects' | 'all' }>('lp://snap', ({ hide }) => {
 
 // ------------------------------------------------------------------ start
 
-async function start() {
-  await measure();
-  const [s, r] = await Promise.all([api.getSettings(), api.getRuntime()]);
-  S = s;
-  R = r;
-  styleEffects();
-  applyRuntime();
-  const [cx, cy] = await api.cursorPos();
-  applyCursor(cx, cy);
+async function start(attempt = 0) {
+  try {
+    await measure();
+    // A request sent while the app is still starting can fail or never return: try again.
+    const [s, r] = await Promise.race([
+      Promise.all([api.getSettings(), api.getRuntime()]),
+      new Promise<never>((_, fail) => window.setTimeout(() => fail(new Error('no answer')), 2000)),
+    ]);
+    if (!S) S = s;
+    if (!R) R = r;
+    styleEffects();
+    applyRuntime();
+    const [cx, cy] = await api.cursorPos();
+    applyCursor(cx, cy);
+  } catch {
+    if (attempt < 60) window.setTimeout(() => void start(attempt + 1), 300);
+  }
 }
 void start();

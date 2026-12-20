@@ -2,10 +2,16 @@
 
 ## The toolbar
 
-The toolbar floats at the bottom of the screen. Drag it by the dotted handle on
-the left. The small arrow under the handle switches between the **full** toolbar
-(two rows) and the **compact** one (one row). The `X` hides it; click the tray
-icon (or press `Ctrl+Shift+F12`) to bring it back.
+The toolbar floats at the bottom of the screen. Drag it anywhere by the dotted
+handle on the left; it opens in the same place next time. Double-click the handle
+to send it back to the bottom of the screen. The small arrow under the handle
+switches between the **full** toolbar (two rows) and the **compact** one (one row).
+
+On the far right:
+- **–** minimizes the toolbar to a button on the Windows taskbar. Click that button
+  (or the tray icon, or press `Ctrl+Shift+F12`) to bring it back.
+- **×** closes Lecture Pointer. It turns red and asks for a second click, so one
+  slip of the mouse never ends your lesson.
 
 The toolbar never takes the keyboard from the program you present. You can click
 it while PowerPoint is running and your clicker or arrow keys still change slides.
@@ -14,7 +20,7 @@ it while PowerPoint is running and your clicker or arrow keys still change slide
 **Bottom row:** colours, line width, fill, corners, dashed lines, fading ink,
 whiteboard, blackboard (with page arrows), freeze, hide drawings, save picture, copy picture.
 **Right block:** highlight pointer, spotlight, magnifier, keystrokes, timer,
-mouse trail, crosshair, clock, settings, hide toolbar.
+mouse trail, crosshair, clock, pointer and trail styles (✨), settings.
 
 ## Drawing
 
@@ -31,7 +37,7 @@ you clear them, so you can keep working with them visible.
 | Rectangle, ellipse, triangle, diamond, star, hexagon, speech bubble | Drag a box. `Shift` = equal width and height, `Ctrl` = grow from the centre. |
 | Circle | Drag from the centre outwards. |
 | Text | Click where the text goes, type, `Enter` to finish (`Shift+Enter` = new line, `Esc` = cancel). |
-| Numbered marker | Each click places the next number: 1, 2, 3 … Clear starts again at 1. |
+| Numbered marker | Each click places the next number. Settings → Drawing → Numbered markers: style (circle, square, map pin, outline, badge), numbering (1 2 3, A B C, a b c, i ii iii), a new palette colour for each number, and the start number. Clear starts again. |
 | Stamp | Click to place ✓. Click the stamp button again to choose ✗ ★ ♥ ? !. |
 | Laser | A glowing red dot with a short tail; leaves no drawing. |
 | Eraser | Drag over drawings to remove them (whole drawings, not pixels). |
@@ -57,10 +63,11 @@ changing page. Leaving drawing mode unfreezes.
 
 ## Pointer effects
 
-- **Highlight**: circle, ring or rounded square around the mouse, any colour, size and opacity. Click rings in three colours.
+- **Highlight**: filled circle, ring, soft glow, pulsing ring, target, small dot or rounded square around the mouse, any colour, size and opacity. Click rings in three colours.
 - **Spotlight**: dims everything except an area around the mouse. Set its size and darkness.
 - **Magnifier**: a lens that follows the mouse. Zoom 1.25×–8×, any size, rectangle or round.
 - **Keystrokes**: shows pressed keys at the bottom (or top / corners). "Shortcuts only" hides normal typing, which is safer when you type passwords.
+- **Mouse trail**: flame, rising smoke, comet, sparkle, bubbles, confetti, rainbow, neon line or electric. Pick the colour (orange fire, blue gas flame, any colour), the size and how long it lasts in Settings → Pointer & clicks. **Keep it alive when the mouse stops** (on by default): the flame keeps burning at the pointer, smoke keeps rising, sparkles keep twinkling and the lines circle the pointer; turn it off to let the effect fade out when the mouse rests. The ✨ button on the toolbar switches styles and this option quickly.
 - **Trail, crosshair, clock**: in the right block of the toolbar.
 
 All effects work in mouse mode and drawing mode, and only on the screen where the mouse is.
@@ -98,6 +105,6 @@ is already running, the running copy does it; otherwise it starts and then does 
 Actions: `draw`, `drawOn`, `mouse`, `highlight`, `spotlight`, `magnifier`,
 `keystrokes`, `trail`, `crosshair`, `clock`, `laser`, `whiteboard`, `blackboard`,
 `boardOff`, `pageNext`, `pagePrev`, `freeze`, `clear`, `undo`, `redo`, `hide`,
-`toolbar`, `showToolbar`, `hideToolbar`, `settings`, `screenshot`, `copy`, `timer`,
+`toolbar`, `showToolbar`, `hideToolbar`, `toolbarHome`, `settings`, `screenshot`, `copy`, `timer`,
 `quit`, and `tool:<name>` to pick a drawing tool and start drawing (for example
 `tool:rect`, `tool:ellipse`, `tool:arrow`, `tool:pen`). Unknown names are ignored.

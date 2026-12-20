@@ -24,10 +24,15 @@ export type Tool =
 export type Fill = 'none' | 'tint' | 'solid';
 export type StampKind = 'check' | 'cross' | 'star' | 'question' | 'exclaim' | 'heart';
 
+export type MarkerStyle = 'circle' | 'square' | 'pin' | 'outline' | 'badge';
+export type MarkerFormat = '123' | 'ABC' | 'abc' | 'roman';
+export type TrailStyle = 'flame' | 'smoke' | 'comet' | 'sparkle' | 'bubbles' | 'confetti' | 'rainbow' | 'line' | 'electric';
+export type HighlightShape = 'circle' | 'ring' | 'square' | 'glow' | 'pulse' | 'target' | 'dot';
+
 export interface Settings {
   highlight: {
     enabled: boolean;
-    shape: 'circle' | 'ring' | 'square';
+    shape: HighlightShape;
     size: number;
     color: string;
     opacity: number;
@@ -57,7 +62,11 @@ export interface Settings {
   };
   extras: {
     trail: boolean;
+    trailStyle: TrailStyle;
     trailColor: string;
+    trailSize: number;
+    trailLength: number;
+    trailIdle: boolean;
     crosshair: boolean;
     crosshairColor: string;
     clock: boolean;
@@ -77,6 +86,10 @@ export interface Settings {
     stamp: StampKind;
     palette: string[];
     laserColor: string;
+    markerStyle: MarkerStyle;
+    markerFormat: MarkerFormat;
+    markerAutoColor: boolean;
+    markerStart: number;
   };
   board: { pattern: 'plain' | 'grid' | 'lines' | 'dots'; whiteColor: string; blackColor: string };
   timer: { minutes: number; position: Corner | 'center'; sound: boolean; size: number };
@@ -88,6 +101,7 @@ export interface Settings {
     copyAfterSave: boolean;
     clearOnExitDraw: boolean;
     compactToolbar: boolean;
+    toolbarPos: [number, number] | null;
   };
 }
 

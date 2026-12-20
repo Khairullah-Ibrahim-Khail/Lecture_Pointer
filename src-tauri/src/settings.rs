@@ -130,7 +130,15 @@ impl Default for Keystrokes {
 #[serde(rename_all = "camelCase", default)]
 pub struct Extras {
     pub trail: bool,
+    /// flame | smoke | comet | sparkle | bubbles | confetti | rainbow | line | electric
+    pub trail_style: String,
     pub trail_color: String,
+    /// Size multiplier for the trail (1 = normal).
+    pub trail_size: f64,
+    /// How long the trail lasts, in milliseconds.
+    pub trail_length: f64,
+    /// Keep the trail alive (burning, rising, circling) while the mouse rests.
+    pub trail_idle: bool,
     pub crosshair: bool,
     pub crosshair_color: String,
     pub clock: bool,
@@ -142,7 +150,11 @@ impl Default for Extras {
     fn default() -> Self {
         Extras {
             trail: false,
-            trail_color: "#ff453a".into(),
+            trail_style: "flame".into(),
+            trail_color: "#ff7a18".into(),
+            trail_size: 1.0,
+            trail_length: 650.0,
+            trail_idle: true,
             crosshair: false,
             crosshair_color: "#ff453a".into(),
             clock: false,
@@ -172,6 +184,14 @@ pub struct Pen {
     pub stamp: String,
     pub palette: Vec<String>,
     pub laser_color: String,
+    /// Numbered markers: circle | square | pin | outline | badge
+    pub marker_style: String,
+    /// 123 | ABC | abc | roman
+    pub marker_format: String,
+    /// Each new number takes the next colour of the palette.
+    pub marker_auto_color: bool,
+    /// The first number on an empty screen or page.
+    pub marker_start: f64,
 }
 
 pub const TOOLS: &[&str] = &[
@@ -204,6 +224,10 @@ impl Default for Pen {
                 "#111111".into(),
             ],
             laser_color: "#ff2d2d".into(),
+            marker_style: "circle".into(),
+            marker_format: "123".into(),
+            marker_auto_color: false,
+            marker_start: 1.0,
         }
     }
 }
@@ -311,6 +335,8 @@ pub struct General {
     pub copy_after_save: bool,
     pub clear_on_exit_draw: bool,
     pub compact_toolbar: bool,
+    /// Where the toolbar was last left (physical pixels, top-left corner).
+    pub toolbar_pos: Option<[i32; 2]>,
 }
 
 impl Default for General {
@@ -322,6 +348,7 @@ impl Default for General {
             copy_after_save: false,
             clear_on_exit_draw: false,
             compact_toolbar: false,
+            toolbar_pos: None,
         }
     }
 }
@@ -332,6 +359,10 @@ fn clamp(v: &mut f64, lo: f64, hi: f64, fallback: f64) {
     }
     *v = v.clamp(lo, hi);
 }
+
+pub const TRAIL_STYLES: &[&str] =
+    &["flame", "smoke", "comet", "sparkle", "bubbles", "confetti", "rainbow", "line", "electric"];
+pub const HIGHLIGHT_SHAPES: &[&str] = &["circle", "ring", "square", "glow", "pulse", "target", "dot"];
 
 fn one_of(v: &mut String, allowed: &[&str], fallback: &str) {
     if !allowed.contains(&v.as_str()) {
@@ -356,7 +387,7 @@ impl Settings {
     pub fn sanitize(&mut self) {
         let d = Settings::default();
         let h = &mut self.highlight;
-        one_of(&mut h.shape, &["circle", "ring", "square"], "circle");
+        one_of(&mut h.shape, HIGHLIGHT_SHAPES, "circle");
         clamp(&mut h.size, 16.0, 300.0, 64.0);
         clamp(&mut h.opacity, 0.05, 1.0, 0.4);
         clamp(&mut h.ring_width, 1.0, 16.0, 3.0);
@@ -387,6 +418,9 @@ impl Settings {
 
         let e = &mut self.extras;
         color(&mut e.trail_color, &d.extras.trail_color);
+        one_of(&mut e.trail_style, TRAIL_STYLES, "flame");
+        clamp(&mut e.trail_size, 0.4, 3.0, 1.0);
+        clamp(&mut e.trail_length, 150.0, 2500.0, 650.0);
         color(&mut e.crosshair_color, &d.extras.crosshair_color);
         one_of(&mut e.clock_position, &["top-left", "top-right", "bottom-left", "bottom-right"], "top-right");
 
@@ -401,6 +435,10 @@ impl Settings {
         clamp(&mut p.corner_radius, 2.0, 120.0, 16.0);
         one_of(&mut p.fill, &["none", "tint", "solid"], "none");
         one_of(&mut p.stamp, &["check", "cross", "star", "question", "exclaim", "heart"], "check");
+        one_of(&mut p.marker_style, &["circle", "square", "pin", "outline", "badge"], "circle");
+        one_of(&mut p.marker_format, &["123", "ABC", "abc", "roman"], "123");
+        clamp(&mut p.marker_start, 1.0, 999.0, 1.0);
+        p.marker_start = p.marker_start.round();
         p.palette.retain(|c| is_hex_color(c));
         p.palette.truncate(12);
         if p.palette.is_empty() {
@@ -551,6 +589,28 @@ mod tests {
         assert_eq!(n.pen.corner_radius, 120.0);
         let n = apply_patch(&s, &json!({"pen": {"cornerRadius": 0}})).unwrap();
         assert_eq!(n.pen.corner_radius, 2.0);
+    }
+
+    #[test]
+    fn new_effect_options_are_checked() {
+        let s = Settings::default();
+        let n = apply_patch(
+            &s,
+            &json!({"extras": {"trailStyle": "smoke", "trailSize": 9, "trailLength": 1},
+                    "highlight": {"shape": "pulse"},
+                    "pen": {"markerStyle": "pin", "markerFormat": "roman", "markerStart": 4.6}}),
+        )
+        .unwrap();
+        assert_eq!(n.extras.trail_style, "smoke");
+        assert_eq!(n.extras.trail_size, 3.0);
+        assert_eq!(n.extras.trail_length, 150.0);
+        assert_eq!(n.highlight.shape, "pulse");
+        assert_eq!(n.pen.marker_style, "pin");
+        assert_eq!(n.pen.marker_format, "roman");
+        assert_eq!(n.pen.marker_start, 5.0);
+        let bad = apply_patch(&s, &json!({"extras": {"trailStyle": "lava"}, "pen": {"markerStyle": "blob"}})).unwrap();
+        assert_eq!(bad.extras.trail_style, "flame");
+        assert_eq!(bad.pen.marker_style, "circle");
     }
 
     #[test]

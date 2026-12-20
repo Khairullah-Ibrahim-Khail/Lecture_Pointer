@@ -1,8 +1,8 @@
 [package]
 name = "lecture-pointer"
-version = "1.0.0"
+version = "1.1.0"
 description = "Lecture Pointer - pointer highlight, spotlight, magnifier, keystrokes and on-screen drawing for teachers"
-authors = ["Lecture Pointer contributors"]
+authors = ["Khairullah Ibrahim Khail"]
 license = "MIT"
 edition = "2021"
 rust-version = "1.80"

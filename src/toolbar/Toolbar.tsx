@@ -14,6 +14,9 @@ import {
   Keyboard,
   Maximize2,
   Minimize2,
+  Minus,
+  Power,
+  Sparkles,
   Pause,
   Play,
   Redo2,
@@ -48,10 +51,31 @@ import {
   TOOL_ORDER,
   TrailIcon,
 } from '../shared/icons';
-import type { Fill, Runtime, Settings, StampKind, Tool } from '../shared/types';
+import type { Fill, HighlightShape, Runtime, Settings, StampKind, Tool, TrailStyle } from '../shared/types';
 import { useLive, useToasts } from '../shared/useLive';
 
-type Panel = null | 'stamp' | 'timer' | 'colors' | 'shapes';
+type Panel = null | 'stamp' | 'timer' | 'colors' | 'shapes' | 'pointer';
+
+const TRAIL_STYLES: [TrailStyle, string][] = [
+  ['flame', 'Flame'],
+  ['smoke', 'Smoke'],
+  ['comet', 'Comet'],
+  ['sparkle', 'Sparkle'],
+  ['bubbles', 'Bubbles'],
+  ['confetti', 'Confetti'],
+  ['rainbow', 'Rainbow'],
+  ['line', 'Neon line'],
+  ['electric', 'Electric'],
+];
+const HALO_SHAPES: [HighlightShape, string][] = [
+  ['circle', 'Circle'],
+  ['ring', 'Ring'],
+  ['glow', 'Glow'],
+  ['pulse', 'Pulse'],
+  ['target', 'Target'],
+  ['dot', 'Dot'],
+  ['square', 'Square'],
+];
 
 const WIDTHS = [2, 4, 8, 14];
 const STAMPS: { kind: StampKind; icon: ComponentType<LucideProps>; label: string }[] = [
@@ -103,6 +127,7 @@ export function Toolbar() {
   const { toasts, dismiss } = useToasts();
   const [panel, setPanel] = useState<Panel>(null);
   const [error, setError] = useState('');
+  const [quitArmed, setQuitArmed] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
 
   // Size the window to the bar (the window itself is transparent).
@@ -123,6 +148,13 @@ export function Toolbar() {
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
+
+  // Quit needs a second click within 3 s, so a slip of the mouse never ends a lesson.
+  useEffect(() => {
+    if (!quitArmed) return;
+    const t = window.setTimeout(() => setQuitArmed(false), 3000);
+    return () => window.clearTimeout(t);
+  }, [quitArmed]);
 
   useEffect(() => {
     if (!error) return;
@@ -206,7 +238,7 @@ export function Toolbar() {
           title={`Line width ${w}  ([ and ] change it)`}
           onClick={() => void patch({ pen: { width: w } })}
         >
-          <i style={{ width: Math.min(16, w + 2), height: Math.min(16, w + 2), background: s.pen.color }} />
+          <i style={{ height: Math.min(12, w), background: s.pen.color }} />
         </button>
       ))}
     </div>
@@ -227,8 +259,8 @@ export function Toolbar() {
           <Btn icon={TrailIcon} label="Mouse trail" active={s.extras.trail} onClick={() => void run('trail')} />
           <Btn icon={Crosshair} label="Crosshair guide lines" active={s.extras.crosshair} onClick={() => void run('crosshair')} />
           <Btn icon={Clock} label="Clock" active={s.extras.clock} onClick={() => void run('clock')} />
+          <Btn icon={Sparkles} label="Pointer and trail styles" active={panel === 'pointer'} onClick={() => setPanel(panel === 'pointer' ? null : 'pointer')} />
           <Btn icon={SettingsIcon} label="Settings" onClick={() => void run('settings')} />
-          <Btn icon={X} label="Hide toolbar (tray icon brings it back)" hint={sc.toolbar} onClick={() => void run('hideToolbar')} />
         </>
       )}
     </div>
@@ -237,8 +269,13 @@ export function Toolbar() {
   return (
     <div ref={rootRef} className={`bar ${compact ? 'compact' : 'full'}`}>
       <div className="main">
-        <div className="grip" data-tauri-drag-region title="Drag to move">
-          <GripVertical size={16} data-tauri-drag-region />
+        <div
+          className="grip"
+          data-tauri-drag-region="deep"
+          title="Drag to move the toolbar. Double-click: back to the bottom of the screen"
+          onDoubleClick={() => void run('toolbarHome')}
+        >
+          <GripVertical size={18} />
           <button
             className="mini"
             title={compact ? 'Show all tools' : 'Fewer tools'}
@@ -276,7 +313,6 @@ export function Toolbar() {
                 <Sep />
                 {effects}
                 <Btn icon={SettingsIcon} label="Settings" onClick={() => void run('settings')} />
-                <Btn icon={X} label="Hide toolbar" onClick={() => void run('hideToolbar')} />
               </>
             )}
           </div>
@@ -340,7 +376,26 @@ export function Toolbar() {
             {effects}
           </>
         )}
+        <div className="winctl">
+          <button
+            className="wbtn"
+            title={`Minimize to the taskbar${sc.toolbar ? `  (${sc.toolbar})` : ''}`}
+            aria-label="Minimize to the taskbar"
+            onClick={() => void run('hideToolbar')}
+          >
+            <Minus size={16} />
+          </button>
+          <button
+            className={`wbtn close ${quitArmed ? 'armed' : ''}`}
+            title={quitArmed ? 'Click again to close Lecture Pointer' : 'Close Lecture Pointer'}
+            aria-label="Close Lecture Pointer"
+            onClick={() => (quitArmed ? void run('quit') : setQuitArmed(true))}
+          >
+            {quitArmed ? <Power size={15} /> : <X size={16} />}
+          </button>
+        </div>
       </div>
+      {quitArmed && <div className="quit-hint">Click the red button again to close Lecture Pointer. Your drawings will be lost.</div>}
 
       {panel && (
         <PanelRow
@@ -393,6 +448,50 @@ function PanelRow(props: {
   const { panel, s, r } = props;
   const [custom, setCustom] = useState(Math.max(1, Math.round(s.timer.minutes)));
   const fail = (e: unknown) => props.setError(errorText(e));
+
+  if (panel === 'pointer') {
+    const ex = s.extras;
+    return (
+      <div className="panel wrap">
+        <span className="panel-title">Trail</span>
+        {TRAIL_STYLES.map(([v, name]) => (
+          <button
+            key={v}
+            className={`chipbtn${ex.trail && ex.trailStyle === v ? ' on' : ''}`}
+            onClick={() => void api.patch({ extras: { trail: !(ex.trail && ex.trailStyle === v), trailStyle: v } }).catch(fail)}
+          >
+            {name}
+          </button>
+        ))}
+        <button
+          className={`chipbtn${ex.trailIdle ? ' on' : ''}`}
+          title="Keep the effect alive while the mouse rests"
+          onClick={() => void api.patch({ extras: { trailIdle: !ex.trailIdle } }).catch(fail)}
+        >
+          {ex.trailIdle ? 'Alive when still' : 'Stops when still'}
+        </button>
+        <label className="swatch custom" title="Trail colour" style={{ background: ex.trailColor }}>
+          <input type="color" value={ex.trailColor.slice(0, 7)} onChange={(e) => void api.patch({ extras: { trailColor: e.target.value } }).catch(fail)} />
+        </label>
+        <Sep />
+        <span className="panel-title">Pointer</span>
+        {HALO_SHAPES.map(([v, name]) => (
+          <button
+            key={v}
+            className={`chipbtn${s.highlight.enabled && s.highlight.shape === v ? ' on' : ''}`}
+            onClick={() =>
+              void api.patch({ highlight: { enabled: !(s.highlight.enabled && s.highlight.shape === v), shape: v } }).catch(fail)
+            }
+          >
+            {name}
+          </button>
+        ))}
+        <label className="swatch custom" title="Pointer colour" style={{ background: s.highlight.color }}>
+          <input type="color" value={s.highlight.color.slice(0, 7)} onChange={(e) => void api.patch({ highlight: { color: e.target.value } }).catch(fail)} />
+        </label>
+      </div>
+    );
+  }
 
   if (panel === 'shapes') {
     return (

@@ -19,7 +19,7 @@ mod win;
 
 use std::collections::HashSet;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -123,6 +123,10 @@ pub struct AppState {
     shortcuts_only: AtomicBool,
     reset_keys: AtomicBool,
     busy: AtomicBool,
+    /// Bumped on every toolbar move; the position is saved once moves stop.
+    toolbar_moves: AtomicU64,
+    /// When we last moved the toolbar ourselves (those moves are not saved).
+    toolbar_placed: Mutex<Option<Instant>>,
 }
 
 fn state(app: &AppHandle) -> tauri::State<'_, AppState> {
@@ -323,8 +327,7 @@ fn sync(app: &AppHandle) {
     platform::input_wanted(mouse, s.keystrokes.enabled);
     if mouse {
         // Place pointer effects at once, without waiting for the mouse to move.
-        let p = platform::cursor_pos();
-        let _ = app.emit("lp://cursor", [p.0, p.1]);
+        emit_cursor(app);
     }
     st.shortcuts_only.store(s.keystrokes.mode == "shortcuts", Ordering::Relaxed);
     platform::lens(&s.magnifier, s.magnifier.enabled && !st.busy.load(Ordering::Relaxed));
@@ -339,25 +342,122 @@ fn sync(app: &AppHandle) {
     }
 }
 
+/// Send the pointer position to the overlay windows only (it is sent very often).
+fn emit_cursor(app: &AppHandle) {
+    let p = platform::cursor_pos();
+    let _ = app.emit_filter("lp://cursor", [p.0, p.1], |t| match t {
+        tauri::EventTarget::WebviewWindow { label } | tauri::EventTarget::Webview { label } | tauri::EventTarget::Window { label } => {
+            label.starts_with("overlay-")
+        }
+        _ => false,
+    });
+}
+
+/// The toolbar is on screen (not hidden, not minimized to the taskbar).
+fn toolbar_shown(tb: &WebviewWindow) -> bool {
+    tb.is_visible().unwrap_or(false) && !platform::is_minimized(hwnd_of(tb))
+}
+
 /// Put the toolbar above the overlays again (if it is showing).
 fn raise_toolbar(app: &AppHandle) {
     if let Some(tb) = app.get_webview_window("toolbar") {
-        if tb.is_visible().unwrap_or(false) {
+        if toolbar_shown(&tb) {
             platform::raise_topmost(hwnd_of(&tb));
         }
     }
 }
 
+/// Show the toolbar, or put it away as a button on the taskbar
+/// (click that button, the tray icon or the shortcut to bring it back).
 fn set_toolbar(app: &AppHandle, show: bool) {
     let Some(tb) = app.get_webview_window("toolbar") else { return };
+    let h = hwnd_of(&tb);
     if show {
+        if platform::is_minimized(h) {
+            platform::restore_quietly(h);
+        }
         show_quietly(&tb);
-        platform::raise_topmost(hwnd_of(&tb));
+        let _ = tb.set_skip_taskbar(true);
+        platform::raise_topmost(h);
     } else {
-        let _ = tb.hide();
+        let _ = tb.set_skip_taskbar(false);
+        platform::minimize_quietly(h);
     }
     lock(&state(app).rt).toolbar = show;
     emit_runtime(app);
+}
+
+/// The toolbar came back from the taskbar (the teacher clicked its button there).
+fn toolbar_restored(app: &AppHandle) {
+    let Some(tb) = app.get_webview_window("toolbar") else { return };
+    if lock(&state(app).rt).toolbar || !toolbar_shown(&tb) {
+        return;
+    }
+    let _ = tb.set_skip_taskbar(true);
+    platform::raise_topmost(hwnd_of(&tb));
+    lock(&state(app).rt).toolbar = true;
+    emit_runtime(app);
+}
+
+/// Remember where the toolbar was left, once it stops moving.
+fn toolbar_moved(app: &AppHandle, pos: PhysicalPosition<i32>) {
+    let Some(tb) = app.get_webview_window("toolbar") else { return };
+    if !toolbar_shown(&tb) {
+        return; // minimized windows sit far off screen
+    }
+    if lock(&state(app).toolbar_placed).is_some_and(|t| t.elapsed() < Duration::from_millis(400)) {
+        return; // our own adjustment, not the teacher's choice
+    }
+    let gen = state(app).toolbar_moves.fetch_add(1, Ordering::SeqCst) + 1;
+    let app = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(700));
+        if state(&app).toolbar_moves.load(Ordering::SeqCst) == gen {
+            change_settings(&app, |s| s.general.toolbar_pos = Some([pos.x, pos.y]));
+        }
+    });
+}
+
+/// Keep the whole toolbar on screen: it opens where the teacher left it, and when it
+/// grows (a panel opens) near a screen edge it shifts just enough to stay visible,
+/// then goes back when it shrinks again.
+fn place_toolbar(app: &AppHandle) {
+    let Some(tb) = app.get_webview_window("toolbar") else { return };
+    if !toolbar_shown(&tb) {
+        return;
+    }
+    let saved = lock(&state(app).settings).general.toolbar_pos.filter(|p| on_some_screen(&tb, *p));
+    let Some(anchor) = saved.map(|p| PhysicalPosition::new(p[0], p[1])).or_else(|| toolbar_home(&tb)) else { return };
+    let Ok(size) = tb.outer_size() else { return };
+    let mon = tb.monitor_from_point(anchor.x as f64 + 12.0, anchor.y as f64 + 12.0).ok().flatten().or_else(|| tb.current_monitor().ok().flatten());
+    let Some(mon) = mon else { return };
+    let wa = mon.work_area();
+    let (w, h) = (size.width as i32, size.height as i32);
+    let x = anchor.x.min(wa.position.x + wa.size.width as i32 - w).max(wa.position.x);
+    let y = anchor.y.min(wa.position.y + wa.size.height as i32 - h).max(wa.position.y);
+    if tb.outer_position().ok() != Some(PhysicalPosition::new(x, y)) {
+        *lock(&state(app).toolbar_placed) = Some(Instant::now());
+        let _ = tb.set_position(PhysicalPosition::new(x, y));
+    }
+}
+
+/// Bottom centre of the main screen.
+fn toolbar_home(tb: &WebviewWindow) -> Option<PhysicalPosition<i32>> {
+    let m = tb.primary_monitor().ok()??;
+    let scale = m.scale_factor();
+    let size = tb.outer_size().unwrap_or(PhysicalSize::new(900, 128));
+    let x = m.position().x + (m.size().width as i32 - size.width as i32) / 2;
+    let y = m.position().y + m.size().height as i32 - size.height as i32 - (64.0 * scale) as i32;
+    Some(PhysicalPosition::new(x, y))
+}
+
+/// A saved spot is used only while some screen still shows the toolbar's grip.
+fn on_some_screen(tb: &WebviewWindow, p: [i32; 2]) -> bool {
+    let (x, y) = (p[0] + 12, p[1] + 12);
+    tb.available_monitors().unwrap_or_default().iter().any(|m| {
+        let (mx, my) = (m.position().x, m.position().y);
+        x >= mx && y >= my && x < mx + m.size().width as i32 - 8 && y < my + m.size().height as i32 - 8
+    })
 }
 
 fn open_settings(app: &AppHandle) {
@@ -566,7 +666,7 @@ struct Snap {
 /// Hide our own visuals for a moment so a capture shows only what should be in it.
 fn with_snap<T>(app: &AppHandle, hide: &str, f: impl FnOnce() -> T) -> T {
     let st = state(app);
-    let toolbar_visible = app.get_webview_window("toolbar").map(|t| t.is_visible().unwrap_or(false)).unwrap_or(false);
+    let toolbar_visible = app.get_webview_window("toolbar").map(|t| toolbar_shown(&t)).unwrap_or(false);
     if toolbar_visible {
         if let Some(t) = app.get_webview_window("toolbar") {
             let _ = t.hide();
@@ -751,11 +851,15 @@ fn action(app: &AppHandle, name: &str) {
             emit_runtime(app);
         }
         "toolbar" => {
-            let show = !app.get_webview_window("toolbar").and_then(|t| t.is_visible().ok()).unwrap_or(false);
+            let show = !app.get_webview_window("toolbar").map(|t| toolbar_shown(&t)).unwrap_or(false);
             set_toolbar(app, show);
         }
         "showToolbar" => set_toolbar(app, true),
         "hideToolbar" => set_toolbar(app, false),
+        "toolbarHome" => {
+            change_settings(app, |s| s.general.toolbar_pos = None);
+            place_toolbar(app);
+        }
         "settings" => open_settings(app),
         "screenshot" | "copy" => match screenshot(app, name == "copy") {
             Ok(msg) if name == "copy" => toast(app, "ok", msg, None),
@@ -791,7 +895,7 @@ fn action(app: &AppHandle, name: &str) {
 pub const CLI_ACTIONS: &[&str] = &[
     "draw", "drawOn", "mouse", "highlight", "spotlight", "magnifier", "keystrokes", "trail", "crosshair", "clock",
     "laser", "whiteboard", "blackboard", "boardOff", "pageNext", "pagePrev", "freeze", "clear", "undo", "redo",
-    "hide", "toolbar", "showToolbar", "hideToolbar", "settings", "screenshot", "copy", "timer", "quit",
+    "hide", "toolbar", "showToolbar", "hideToolbar", "toolbarHome", "settings", "screenshot", "copy", "timer", "quit",
 ];
 
 /// `tool:<name>` with a known drawing tool gives that tool.
@@ -846,7 +950,7 @@ fn start_input_pump(app: AppHandle) {
         .spawn(move || {
             let mut fmt = keys::KeyFormatter::new();
             let mut last = Instant::now() - Duration::from_secs(1);
-            let frame = Duration::from_millis(8);
+            let frame = Duration::from_millis(4);
             for msg in rx {
                 match msg {
                     platform::InputMsg::Move => {
@@ -855,8 +959,7 @@ fn start_input_pump(app: AppHandle) {
                             std::thread::sleep(frame - el);
                         }
                         platform::move_handled();
-                        let p = platform::cursor_pos();
-                        let _ = app.emit("lp://cursor", [p.0, p.1]);
+                        emit_cursor(&app);
                         last = Instant::now();
                     }
                     platform::InputMsg::Button { button, down } => {
@@ -1094,7 +1197,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     )?;
     *lock(&state(app).tray) = Some(TrayChecks { draw, highlight, spotlight, magnifier, keystrokes });
     let mut builder = TrayIconBuilder::with_id("main")
-        .tooltip("Lecture Pointer")
+        .tooltip("Lecture Pointer, by Khairullah Ibrahim Khail")
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, ev| spawn_action(app, ev.id().as_ref()))
@@ -1126,13 +1229,20 @@ fn create_toolbar(app: &AppHandle, show: bool) -> tauri::Result<()> {
         .visible(false)
         .inner_size(900.0, 128.0)
         .build()?;
-    if let Ok(Some(m)) = tb.primary_monitor() {
-        let scale = m.scale_factor();
-        let size = tb.outer_size().unwrap_or(PhysicalSize::new(900, 128));
-        let x = m.position().x + (m.size().width as i32 - size.width as i32) / 2;
-        let y = m.position().y + m.size().height as i32 - size.height as i32 - (64.0 * scale) as i32;
-        let _ = tb.set_position(PhysicalPosition::new(x, y));
+    let saved = lock(&state(app).settings).general.toolbar_pos.filter(|p| on_some_screen(&tb, *p));
+    if let Some(p) = saved.map(|p| PhysicalPosition::new(p[0], p[1])).or_else(|| toolbar_home(&tb)) {
+        *lock(&state(app).toolbar_placed) = Some(Instant::now());
+        let _ = tb.set_position(p);
     }
+    let h = app.clone();
+    tb.on_window_event(move |e| match e {
+        tauri::WindowEvent::Moved(p) => toolbar_moved(&h, *p),
+        tauri::WindowEvent::Resized(_) => {
+            toolbar_restored(&h);
+            place_toolbar(&h);
+        }
+        _ => {}
+    });
     if show {
         set_toolbar(app, true);
     }
@@ -1202,6 +1312,8 @@ pub fn run() {
                 shortcuts_only: AtomicBool::new(false),
                 reset_keys: AtomicBool::new(false),
                 busy: AtomicBool::new(false),
+                toolbar_moves: AtomicU64::new(0),
+                toolbar_placed: Mutex::new(None),
                 settings_writer: Mutex::new(()),
             });
             ensure_overlays(&handle);

@@ -7,6 +7,7 @@ import {
   fadeAlpha,
   hitTest,
   isExpired,
+  markerLabel,
   moveShape,
   nextMarkerNumber,
   pick,
@@ -104,6 +105,26 @@ describe('markers, fading, colour', () => {
     const m = (n: number): Shape => ({ ...base, id: n, kind: 'marker', x: 0, y: 0, n, size: 20 });
     expect(nextMarkerNumber([])).toBe(1);
     expect(nextMarkerNumber([m(1), m(4), m(2)])).toBe(5);
+  });
+  it('starts at the chosen number on an empty page', () => {
+    const m = (n: number): Shape => ({ ...base, id: n, kind: 'marker', x: 0, y: 0, n, size: 20 });
+    expect(nextMarkerNumber([], 5)).toBe(5);
+    expect(nextMarkerNumber([m(5)], 5)).toBe(6);
+  });
+  it('writes numbers, letters and roman numerals', () => {
+    expect(markerLabel(3, '123')).toBe('3');
+    expect(markerLabel(1, 'ABC')).toBe('A');
+    expect(markerLabel(26, 'ABC')).toBe('Z');
+    expect(markerLabel(27, 'ABC')).toBe('AA');
+    expect(markerLabel(28, 'abc')).toBe('ab');
+    expect(markerLabel(4, 'roman')).toBe('iv');
+    expect(markerLabel(14, 'roman')).toBe('xiv');
+    expect(markerLabel(1994, 'roman')).toBe('mcmxciv');
+  });
+  it('hits a map pin on its head, above the point', () => {
+    const pin: Shape = { ...base, kind: 'marker', x: 100, y: 100, n: 1, size: 30, style: 'pin', label: '1' };
+    expect(hitTest(pin, 100, 72, 2)).toBe(true);
+    expect(hitTest(pin, 100, 140, 2)).toBe(false);
   });
   it('fades out at the end of its life', () => {
     const s: Shape = { ...base, kind: 'pen', pts: [0, 0], createdAt: 1000, fadeMs: 2000 };

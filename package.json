@@ -1,7 +1,8 @@
 {
   "name": "lecture-pointer",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.1.0",
+  "author": "Khairullah Ibrahim Khail",
   "description": "Lecture Pointer - pointer highlight, spotlight, magnifier, keystrokes and on-screen drawing for teachers (Tauri 2 + Rust + TypeScript)",
   "type": "module",
   "scripts": {

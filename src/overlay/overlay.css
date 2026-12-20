@@ -16,6 +16,7 @@ body {
 #frozen,
 #ink,
 #live,
+#trailfx,
 #fx {
   position: absolute;
   inset: 0;
@@ -33,7 +34,8 @@ body {
   pointer-events: none;
   overflow: hidden;
 }
-#live {
+#live,
+#trailfx {
   pointer-events: none;
 }
 body.drawing #live {
@@ -45,6 +47,7 @@ body.snap-all #root {
   visibility: hidden;
 }
 body.snap-effects #fx,
+body.snap-effects #trailfx,
 body.snap-effects #live {
   visibility: hidden;
 }
@@ -60,8 +63,34 @@ body.snap-effects #live {
   will-change: transform;
 }
 #halo.shape-circle,
-#halo.shape-ring {
+#halo.shape-ring,
+#halo.shape-glow,
+#halo.shape-pulse,
+#halo.shape-target,
+#halo.shape-dot {
   border-radius: 50%;
+}
+#halo > svg {
+  display: block;
+}
+/* Pulse: a second ring keeps rippling out from the pointer. */
+#halo.shape-pulse::after {
+  content: '';
+  position: absolute;
+  inset: calc(-1 * var(--rw, 3px));
+  border: var(--rw, 3px) solid var(--c);
+  border-radius: 50%;
+  animation: halo-pulse 1.25s ease-out infinite;
+}
+@keyframes halo-pulse {
+  from {
+    transform: scale(1);
+    opacity: 0.85;
+  }
+  to {
+    transform: scale(1.75);
+    opacity: 0;
+  }
 }
 #halo.shape-square {
   border-radius: 22%;
