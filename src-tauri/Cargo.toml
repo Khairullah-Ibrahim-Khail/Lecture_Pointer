@@ -1,6 +1,6 @@
 [package]
 name = "lecture-pointer"
-version = "1.1.1"
+version = "1.1.2"
 description = "Lecture Pointer - pointer highlight, spotlight, magnifier, keystrokes and on-screen drawing for teachers"
 authors = ["Khairullah Ibrahim Khail"]
 license = "MIT"
@@ -29,6 +29,8 @@ base64 = "0.22"
 tiny-skia = { version = "0.11", default-features = false, features = ["std", "simd"] }
 
 [target.'cfg(windows)'.dependencies]
+webview2-com = "0.39"
+windows-core = "0.62"
 windows = { version = "0.61", features = [
   "Win32_Foundation",
   "Win32_UI_WindowsAndMessaging",

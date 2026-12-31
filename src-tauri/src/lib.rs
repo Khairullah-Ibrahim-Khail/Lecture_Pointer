@@ -156,6 +156,45 @@ fn hwnd_of(_w: &WebviewWindow) -> isize {
     0
 }
 
+/// Tell WebView2 that a page is hidden and may stay small (its memory is given
+/// back to Windows), or that it is about to be seen again. Hiding the window
+/// alone does not tell it: the page would keep running as if on screen.
+#[cfg(windows)]
+fn memory_low(w: &WebviewWindow, low: bool) {
+    let _ = w.with_webview(move |pw| unsafe {
+        use webview2_com::Microsoft::Web::WebView2::Win32::{
+            ICoreWebView2_19, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL,
+        };
+        use windows_core::Interface;
+        let controller = pw.controller();
+        if !low {
+            let _ = controller.SetIsVisible(true);
+        }
+        let Ok(core) = controller.CoreWebView2() else { return };
+        let Ok(core) = core.cast::<ICoreWebView2_19>() else { return };
+        let level = if low { COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW } else { COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL };
+        let _ = core.SetMemoryUsageTargetLevel(level);
+        if low {
+            let _ = controller.SetIsVisible(false);
+        }
+    });
+}
+#[cfg(not(windows))]
+fn memory_low(_w: &WebviewWindow, _low: bool) {}
+
+/// Put a hidden window's page in low-memory mode once it has loaded and settled
+/// (trimmed earlier, it grows back while it starts up), unless it was shown
+/// in the meantime.
+fn memory_low_later(w: &WebviewWindow, hidden: fn(&WebviewWindow) -> bool) {
+    let w = w.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_secs(20));
+        if hidden(&w) {
+            memory_low(&w, true);
+        }
+    });
+}
+
 fn overlays(app: &AppHandle) -> Vec<WebviewWindow> {
     let mut v: Vec<(String, WebviewWindow)> =
         app.webview_windows().into_iter().filter(|(l, _)| l.starts_with("overlay-")).collect();
@@ -247,6 +286,7 @@ fn ensure_overlays(app: &AppHandle) {
                     Ok(w) => {
                         let _ = w.set_ignore_cursor_events(true);
                         lock(&state(app).click_through).insert(label.clone(), true);
+                        memory_low_later(&w, |w| !w.is_visible().unwrap_or(true));
                         // Activating an overlay (it is clicked when drawing starts) moves it to
                         // the top of the always-on-top windows, over the toolbar: lift the
                         // toolbar back so its buttons stay clickable.
@@ -316,11 +356,13 @@ fn sync(app: &AppHandle) {
         let visible = w.is_visible().unwrap_or(false);
         if need {
             if !visible {
+                memory_low(&w, false);
                 show_quietly(&w);
             }
             platform::raise_topmost(hwnd_of(&w));
         } else if visible {
             let _ = w.hide();
+            memory_low(&w, true);
         }
     }
     let mouse = s.highlight.enabled || s.spotlight.enabled || s.extras.trail || s.extras.crosshair || s.keystrokes.enabled;
@@ -377,6 +419,7 @@ fn set_toolbar(app: &AppHandle, show: bool) {
     let Some(tb) = app.get_webview_window("toolbar") else { return };
     let h = hwnd_of(&tb);
     if show {
+        memory_low(&tb, false);
         if platform::is_minimized(h) {
             platform::restore_quietly(h);
         }
@@ -386,6 +429,7 @@ fn set_toolbar(app: &AppHandle, show: bool) {
     } else {
         let _ = tb.set_skip_taskbar(false);
         platform::minimize_quietly(h);
+        memory_low(&tb, true);
     }
     lock(&state(app).rt).toolbar = show;
     emit_runtime(app);
@@ -397,6 +441,7 @@ fn toolbar_restored(app: &AppHandle) {
     if lock(&state(app).rt).toolbar || !toolbar_shown(&tb) {
         return;
     }
+    memory_low(&tb, false);
     let _ = tb.set_skip_taskbar(true);
     platform::raise_topmost(hwnd_of(&tb));
     lock(&state(app).rt).toolbar = true;
@@ -1247,6 +1292,8 @@ fn create_toolbar(app: &AppHandle, show: bool) -> tauri::Result<()> {
     });
     if show {
         set_toolbar(app, true);
+    } else {
+        memory_low_later(&tb, |t| !toolbar_shown(t));
     }
     Ok(())
 }
